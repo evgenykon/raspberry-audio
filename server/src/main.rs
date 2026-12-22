@@ -739,6 +739,20 @@ async fn fluid_send(addr: &str, cmd: &str) {
     }
 }
 
+/// Мягкий лимитер с линейной зоной: до 0.75 полной шкалы сигнал не искажается
+/// вообще, выше — плавно ужимается до 1.0 (tanh). Прежний tanh на всём
+/// диапазоне давал слышимую нелинейность на обычных аккордах.
+fn soft_limit(x: f32) -> f32 {
+    const T: f32 = 0.75;
+    let a = x.abs();
+    if a <= T {
+        x
+    } else {
+        let y = T + (1.0 - T) * ((a - T) / (1.0 - T)).tanh();
+        y.min(1.0).copysign(x)
+    }
+}
+
 async fn apply_param(app: &Arc<App>, setting: &str, value: f32) {
     if setting == "gain" {
         fluid_send(
@@ -944,8 +958,8 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
                 l = ol;
                 r = or;
             }
-            let oi = ((l * gain).tanh().clamp(-1.0, 1.0) * 32767.0) as i16;
-            let oj = ((r * gain).tanh().clamp(-1.0, 1.0) * 32767.0) as i16;
+            let oi = (soft_limit(l * gain).clamp(-1.0, 1.0) * 32767.0) as i16;
+            let oj = (soft_limit(r * gain).clamp(-1.0, 1.0) * 32767.0) as i16;
             out_buf[i * 4..i * 4 + 2].copy_from_slice(&oi.to_le_bytes());
             out_buf[i * 4 + 2..i * 4 + 4].copy_from_slice(&oj.to_le_bytes());
             peak_l = peak_l.max((oi as i32).abs());
