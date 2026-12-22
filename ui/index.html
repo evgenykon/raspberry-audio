@@ -6,7 +6,7 @@
   <title>raspberry-audio</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body data-page="main">
   <header>
     <h1>raspberry-audio</h1>
     <div id="currentPreset" class="current-preset" aria-live="polite">
@@ -14,9 +14,10 @@
       <span id="currentPresetText">—</span>
     </div>
     <div id="status" class="status off">нет соединения</div>
+    <a class="icon-btn" href="settings.html" title="Настройки" aria-label="Настройки">⚙</a>
   </header>
 
-  <main>
+  <main class="two-col">
     <section class="panel channels">
       <h2>Каналы</h2>
       <p class="hint">Клик — выбрать канал, на который назначается инструмент.</p>
@@ -27,21 +28,6 @@
       <h2>Банк звуков</h2>
       <input id="search" type="search" placeholder="Поиск инструмента…" autocomplete="off" />
       <div id="presets" class="preset-list"></div>
-    </section>
-
-    <section class="panel controls">
-      <h2>Управление</h2>
-      <label class="row">
-        <span>Громкость</span>
-        <input id="gain" type="range" min="0" max="1.5" step="0.01" value="0.5" />
-        <output id="gainValue">0.50</output>
-      </label>
-      <div class="row buttons">
-        <button id="testNote" type="button">▶ Тестовая нота</button>
-        <button id="reset" type="button">Сброс</button>
-        <button id="refresh" type="button">Обновить</button>
-      </div>
-      <div id="fonts" class="fonts"></div>
       <div id="error" class="error" hidden></div>
     </section>
   </main>

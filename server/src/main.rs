@@ -43,8 +43,15 @@ struct Channel {
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
+struct Settings {
+    reverb: bool,
+    chorus: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
 struct SynthState {
     gain: f32,
+    settings: Settings,
     fonts: Vec<FontInfo>,
     presets: Vec<Preset>,
     channels: Vec<Channel>,
@@ -101,6 +108,15 @@ async fn read_state(addr: &str) -> Result<SynthState, String> {
 
     let gain = fluid_cmd(addr, "get synth.gain").await?;
     st.gain = gain.trim().parse().unwrap_or(0.0);
+
+    st.settings.reverb = fluid_cmd(addr, "get synth.reverb.active")
+        .await?
+        .trim()
+        == "1";
+    st.settings.chorus = fluid_cmd(addr, "get synth.chorus.active")
+        .await?
+        .trim()
+        == "1";
 
     let fonts_out = fluid_cmd(addr, "fonts").await?;
     for line in fonts_out.lines().skip(1) {
@@ -193,6 +209,45 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
         }
         "reset" => {
             fluid_cmd(&app.fluid_addr, "reset").await?;
+        }
+        "set" => {
+            let name = msg
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "set: missing name".to_string())?;
+            // only realtime synth.* settings are exposed to the UI
+            if !name.starts_with("synth.") || name.contains(' ') {
+                return Err(format!("setting not allowed: {name}"));
+            }
+            let value = match msg.get("value") {
+                Some(Value::String(s)) => s.clone(),
+                Some(other) => other.to_string(),
+                None => return Err("set: missing value".to_string()),
+            };
+            if value.contains(' ') || value.len() > 32 {
+                return Err("set: bad value".to_string());
+            }
+            fluid_cmd(&app.fluid_addr, &format!("set {name} {value}")).await?;
+        }
+        "load" => {
+            let path = msg
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "load: missing path".to_string())?;
+            if path.contains(' ') || !(path.ends_with(".sf2") || path.ends_with(".sf3")) {
+                return Err("load: path must be a .sf2/.sf3 file without spaces".to_string());
+            }
+            let out = fluid_cmd(&app.fluid_addr, &format!("load {path}")).await?;
+            if out.to_lowercase().contains("error") || out.to_lowercase().contains("failed") {
+                return Err(format!("load failed: {}", out.trim()));
+            }
+        }
+        "unload" => {
+            let id = msg
+                .get("id")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| "unload: missing id".to_string())?;
+            fluid_cmd(&app.fluid_addr, &format!("unload {id}")).await?;
         }
         "refresh" => {}
         other => return Err(format!("unknown command: {other}")),

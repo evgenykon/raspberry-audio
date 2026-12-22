@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>raspberry-audio — настройки</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-page="settings">
+  <header>
+    <a class="icon-btn" href="index.html" title="Назад" aria-label="Назад">←</a>
+    <h1>Настройки</h1>
+    <div id="currentPreset" class="current-preset" aria-live="polite">
+      <span class="dot"></span>
+      <span id="currentPresetText">—</span>
+    </div>
+    <div id="status" class="status off">нет соединения</div>
+  </header>
+
+  <main class="settings-grid">
+    <section class="panel">
+      <h2>Громкость</h2>
+      <label class="row">
+        <span>Мастер</span>
+        <input id="gain" type="range" min="0" max="1.5" step="0.01" value="0.5" />
+        <output id="gainValue">0.50</output>
+      </label>
+    </section>
+
+    <section class="panel">
+      <h2>Эффекты</h2>
+      <label class="check-row">
+        <input id="reverb" type="checkbox" />
+        <span>Реверберация</span>
+      </label>
+      <label class="check-row">
+        <input id="chorus" type="checkbox" />
+        <span>Хорус</span>
+      </label>
+    </section>
+
+    <section class="panel">
+      <h2>Звуковые банки</h2>
+      <div id="fonts" class="fonts"></div>
+      <div class="row">
+        <input id="fontPath" type="text" placeholder="/usr/share/sounds/sf2/MyBank.sf2" />
+        <button id="loadFont" type="button">Загрузить</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Действия</h2>
+      <div class="row buttons">
+        <button id="testNote" type="button">▶ Тестовая нота</button>
+        <button id="reset" type="button">Сброс синтезатора</button>
+        <button id="refresh" type="button">Обновить</button>
+      </div>
+    </section>
+
+    <div id="error" class="error" hidden></div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

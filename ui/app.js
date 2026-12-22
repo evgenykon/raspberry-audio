@@ -1,23 +1,31 @@
 // raspberry-audio UI: talks WebSocket to the Rust audio-server on :3000
+// One script for two pages: body[data-page="main"] and body[data-page="settings"].
 (function () {
   "use strict";
 
   const params = new URLSearchParams(location.search);
   const WS_URL = params.get("ws") || `ws://${location.hostname}:3000/ws`;
+  const $ = (id) => document.getElementById(id);
 
   const el = {
-    status: document.getElementById("status"),
-    channels: document.getElementById("channels"),
-    presets: document.getElementById("presets"),
-    currentPresetText: document.getElementById("currentPresetText"),
-    search: document.getElementById("search"),
-    gain: document.getElementById("gain"),
-    gainValue: document.getElementById("gainValue"),
-    testNote: document.getElementById("testNote"),
-    reset: document.getElementById("reset"),
-    refresh: document.getElementById("refresh"),
-    fonts: document.getElementById("fonts"),
-    error: document.getElementById("error"),
+    status: $("status"),
+    error: $("error"),
+    currentPresetText: $("currentPresetText"),
+    // main page
+    channels: $("channels"),
+    presets: $("presets"),
+    search: $("search"),
+    // settings page
+    gain: $("gain"),
+    gainValue: $("gainValue"),
+    reverb: $("reverb"),
+    chorus: $("chorus"),
+    fonts: $("fonts"),
+    fontPath: $("fontPath"),
+    loadFont: $("loadFont"),
+    testNote: $("testNote"),
+    reset: $("reset"),
+    refresh: $("refresh"),
   };
 
   let ws = null;
@@ -28,11 +36,13 @@
   let gainDragging = false;
 
   function setStatus(text, ok) {
+    if (!el.status) return;
     el.status.textContent = text;
     el.status.className = "status " + (ok ? "on" : "off");
   }
 
   function showError(text) {
+    if (!el.error) return;
     if (!text) {
       el.error.hidden = true;
       return;
@@ -88,12 +98,28 @@
     };
   }
 
+  function fontName(f) {
+    const base = String(f.path || "").split("/").pop() || "шрифт " + f.id;
+    return base.replace(/\.(sf2|sf3)$/i, "");
+  }
+
   function render() {
     if (!synth) return;
-    renderChannels();
-    renderPresets();
-    renderGain();
-    renderFonts();
+    renderHeader();
+    if (el.channels) renderChannels();
+    if (el.presets) renderPresets();
+    if (el.gain) renderGain();
+    if (el.reverb && el.chorus) renderToggles();
+    if (el.fonts) renderFonts();
+  }
+
+  function renderHeader() {
+    if (!el.currentPresetText) return;
+    const current = (synth.channels || []).find((c) => c.chan === selectedChan);
+    const bankNames = (synth.fonts || []).map(fontName).join(", ");
+    el.currentPresetText.textContent = current
+      ? `Сейчас: ${current.preset} (Ch ${selectedChan + 1})${bankNames ? " · " + bankNames : ""}`
+      : `Сейчас: — (Ch ${selectedChan + 1})`;
   }
 
   function renderChannels() {
@@ -109,6 +135,7 @@
       row.append(num, name);
       row.addEventListener("click", () => {
         selectedChan = ch.chan;
+        renderHeader();
         renderChannels();
         renderPresets();
       });
@@ -117,12 +144,9 @@
   }
 
   function renderPresets() {
+    if (!el.presets) return;
     el.presets.textContent = "";
     const current = (synth.channels || []).find((c) => c.chan === selectedChan);
-    const bankNames = (synth.fonts || []).map(fontName).join(", ");
-    el.currentPresetText.textContent = current
-      ? `Сейчас: ${current.preset} (Ch ${selectedChan + 1})${bankNames ? " · " + bankNames : ""}`
-      : `Сейчас: — (Ch ${selectedChan + 1})`;
     const list = (synth.presets || []).filter((p) => {
       if (!search) return true;
       return p.name.toLowerCase().includes(search);
@@ -166,47 +190,100 @@
   }
 
   function renderGain() {
-    if (gainDragging) return;
+    if (!el.gain) return;
     const gain = typeof synth.gain === "number" ? synth.gain : 0.5;
-    el.gain.value = String(gain);
-    el.gainValue.textContent = gain.toFixed(2);
+    if (!gainDragging) {
+      el.gain.value = String(gain);
+      el.gainValue.textContent = gain.toFixed(2);
+    }
   }
 
-  function fontName(f) {
-    const base = String(f.path || "").split("/").pop() || "шрифт " + f.id;
-    return base.replace(/\.(sf2|sf3)$/i, "");
+  function renderToggles() {
+    el.reverb.checked = !!(synth.settings && synth.settings.reverb);
+    el.chorus.checked = !!(synth.settings && synth.settings.chorus);
   }
 
   function renderFonts() {
-    const names = (synth.fonts || []).map(fontName);
-    el.fonts.textContent = names.length
-      ? "Звуковой банк: " + names.join(", ")
-      : "Звуковой банк не загружен";
+    if (!el.fonts) return;
+    el.fonts.textContent = "";
+    const fonts = synth.fonts || [];
+    if (!fonts.length) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = "Звуковые банки не загружены";
+      el.fonts.append(p);
+      return;
+    }
+    for (const f of fonts) {
+      const row = document.createElement("div");
+      row.className = "font-row";
+      const info = document.createElement("div");
+      const name = document.createElement("div");
+      name.className = "font-name";
+      name.textContent = fontName(f) + "  #" + f.id;
+      const path = document.createElement("div");
+      path.className = "font-path";
+      path.textContent = f.path;
+      info.append(name, path);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Выгрузить";
+      btn.addEventListener("click", () => send({ type: "unload", id: f.id }));
+      row.append(info, btn);
+      el.fonts.append(row);
+    }
   }
 
-  el.search.addEventListener("input", () => {
-    search = el.search.value.trim().toLowerCase();
-    renderPresets();
-  });
+  if (el.search) {
+    el.search.addEventListener("input", () => {
+      search = el.search.value.trim().toLowerCase();
+      renderPresets();
+    });
+  }
 
   let gainTimer = null;
-  el.gain.addEventListener("input", () => {
-    gainDragging = true;
-    el.gainValue.textContent = Number(el.gain.value).toFixed(2);
-    clearTimeout(gainTimer);
-    gainTimer = setTimeout(() => {
-      gainDragging = false;
-      send({ type: "gain", value: Number(el.gain.value) });
-    }, 120);
-  });
+  if (el.gain) {
+    el.gain.addEventListener("input", () => {
+      gainDragging = true;
+      el.gainValue.textContent = Number(el.gain.value).toFixed(2);
+      clearTimeout(gainTimer);
+      gainTimer = setTimeout(() => {
+        gainDragging = false;
+        send({ type: "gain", value: Number(el.gain.value) });
+      }, 120);
+    });
+  }
 
-  el.testNote.addEventListener("click", () => {
-    send({ type: "note", chan: selectedChan, key: 60, vel: 100, on: true });
-    setTimeout(() => send({ type: "note", chan: selectedChan, key: 60, vel: 0, on: false }), 600);
-  });
+  if (el.reverb) {
+    el.reverb.addEventListener("change", () => {
+      send({ type: "set", name: "synth.reverb.active", value: el.reverb.checked ? "1" : "0" });
+    });
+  }
 
-  el.reset.addEventListener("click", () => send({ type: "reset" }));
-  el.refresh.addEventListener("click", () => send({ type: "refresh" }));
+  if (el.chorus) {
+    el.chorus.addEventListener("change", () => {
+      send({ type: "set", name: "synth.chorus.active", value: el.chorus.checked ? "1" : "0" });
+    });
+  }
+
+  if (el.loadFont && el.fontPath) {
+    el.loadFont.addEventListener("click", () => {
+      const path = el.fontPath.value.trim();
+      if (!path) return;
+      send({ type: "load", path });
+      el.fontPath.value = "";
+    });
+  }
+
+  if (el.testNote) {
+    el.testNote.addEventListener("click", () => {
+      send({ type: "note", chan: selectedChan, key: 60, vel: 100, on: true });
+      setTimeout(() => send({ type: "note", chan: selectedChan, key: 60, vel: 0, on: false }), 600);
+    });
+  }
+
+  if (el.reset) el.reset.addEventListener("click", () => send({ type: "reset" }));
+  if (el.refresh) el.refresh.addEventListener("click", () => send({ type: "refresh" }));
 
   connect();
 })();
