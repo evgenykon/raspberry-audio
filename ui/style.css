@@ -558,6 +558,39 @@ output { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 38px; t
   touch-action: none;
 }
 
+.piano-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.piano-head h2 { margin: 0; flex: none; }
+
+.midi-signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  flex: 1 1 auto;
+  min-height: 22px;
+}
+
+.midi-signal {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #17304a;
+  border: 1px solid var(--accent-2);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity 0.3s;
+}
+
+.midi-signal.fade { opacity: 0; }
+
 .piano .key { position: relative; border-radius: 0 0 4px 4px; cursor: pointer; }
 
 .piano .key.white {

@@ -13,6 +13,7 @@
     // main page
     presetSelect: $("presetSelect"),
     piano: $("piano"),
+    midiSignals: $("midiSignals"),
     gain: $("gain"),
     gainValue: $("gainValue"),
     vuL: $("vuL"),
@@ -105,6 +106,8 @@
         setLevel(msg.l, msg.r);
       } else if (msg.type === "param") {
         applyParamMessage(msg.setting, msg.value);
+      } else if (msg.type === "cc") {
+        showMidiSignal(`CC ${msg.ctrl}: ${msg.value}`);
       } else if (msg.type === "error") {
         showError(msg.message || "ошибка");
       }
@@ -207,6 +210,20 @@
     const norm = (v) => Math.max(0, Math.min(1, Number(v) || 0));
     if (el.vuL) el.vuL.style.height = norm(l) * 100 + "%";
     if (el.vuR) el.vuR.style.height = norm(r) * 100 + "%";
+  }
+
+  // small text badges above the keyboard: every received CC signal, right-aligned
+  function showMidiSignal(text) {
+    if (!el.midiSignals) return;
+    const badge = document.createElement("span");
+    badge.className = "midi-signal";
+    badge.textContent = text;
+    el.midiSignals.append(badge);
+    while (el.midiSignals.children.length > 8) el.midiSignals.firstElementChild.remove();
+    setTimeout(() => {
+      badge.classList.add("fade");
+      setTimeout(() => badge.remove(), 350);
+    }, 2200);
   }
 
   // light-weight param update pushed by the server for knob (CC) bindings
