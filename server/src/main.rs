@@ -844,8 +844,8 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             "-t",
             "raw",
             "-q",
-            "--buffer-time=16000",
-            "--period-time=4000",
+            "--buffer-time=32000",
+            "--period-time=8000",
         ])
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -864,8 +864,8 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             "-t",
             "raw",
             "-q",
-            "--buffer-time=16000",
-            "--period-time=4000",
+            "--buffer-time=32000",
+            "--period-time=8000",
         ])
         .stdin(Stdio::piped())
         .kill_on_drop(true)
@@ -876,18 +876,25 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
     let mut stdin = play.stdin.take().ok_or("no aplay stdin")?;
 
     // открыть ALSA-миксеры на максимум (PCM + softvol-буст из /etc/asound.conf);
-    // softvol-контрол создаётся только при первом открытии устройства, поэтому ждём
+    // softvol-контрол создаётся только при первом открытии устройства, поэтому ретраим
     let boost = std::env::var("AUDIO_BOOST").unwrap_or_else(|_| "75%".to_string());
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let _ = Command::new("amixer")
-            .args(["-c", "0", "sset", "PCM", "100%"])
-            .output()
-            .await;
-        let _ = Command::new("amixer")
-            .args(["-c", "0", "sset", "AudioPiBoost", &boost])
-            .output()
-            .await;
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let _ = Command::new("amixer")
+                .args(["-c", "0", "sset", "PCM", "100%"])
+                .output()
+                .await;
+            let ok = Command::new("amixer")
+                .args(["-c", "0", "sset", "AudioPiBoost", &boost])
+                .output()
+                .await
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            if ok {
+                break;
+            }
+        }
     });
     let mut buf = vec![0u8; 2048]; // 512 stereo frames ≈ 10.7 ms
     let mut out_buf = vec![0u8; 2048];
