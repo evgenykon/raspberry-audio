@@ -24,7 +24,7 @@ use tokio::process::Command;
 use tokio::sync::broadcast;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-const IDLE_TIMEOUT: Duration = Duration::from_millis(120);
+const IDLE_TIMEOUT: Duration = Duration::from_millis(45);
 
 #[derive(Clone, Debug, Serialize, Default)]
 struct FontInfo {
