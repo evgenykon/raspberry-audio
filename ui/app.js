@@ -250,7 +250,9 @@
             btn.classList.remove("busy");
           }
         }, 4000);
-        send({ type: "set", name: `synth.${name}.active`, value: next ? "1" : "0" });
+        // delay lives in the audio bridge (delay.*), reverb/chorus are FluidSynth settings
+        const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
+        send({ type: "set", name: settingName, value: next ? "1" : "0" });
       }, 230);
     });
     btn.addEventListener("dblclick", () => {
