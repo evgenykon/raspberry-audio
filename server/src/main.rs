@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -64,9 +65,84 @@ struct Chorus {
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
+struct Delay {
+    active: bool,
+    time_ms: f32,
+    feedback: f32,
+    mix: f32,
+}
+
+/// Echo is not a FluidSynth effect: the audio bridge implements it in-line.
+/// Params live in atomics so the bridge thread reads them without locking.
+#[derive(Debug)]
+struct DelayParams {
+    active: AtomicBool,
+    time_ms: AtomicU32,
+    feedback: AtomicU32,
+    mix: AtomicU32,
+}
+
+impl DelayParams {
+    fn new() -> Self {
+        Self {
+            active: AtomicBool::new(false),
+            time_ms: AtomicU32::new(300.0f32.to_bits()),
+            feedback: AtomicU32::new(0.35f32.to_bits()),
+            mix: AtomicU32::new(0.35f32.to_bits()),
+        }
+    }
+    fn active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+    fn time_ms(&self) -> f32 {
+        f32::from_bits(self.time_ms.load(Ordering::Relaxed))
+    }
+    fn feedback(&self) -> f32 {
+        f32::from_bits(self.feedback.load(Ordering::Relaxed))
+    }
+    fn mix(&self) -> f32 {
+        f32::from_bits(self.mix.load(Ordering::Relaxed))
+    }
+    fn snapshot(&self) -> Delay {
+        Delay {
+            active: self.active(),
+            time_ms: self.time_ms(),
+            feedback: self.feedback(),
+            mix: self.mix(),
+        }
+    }
+    /// `name` is "delay.<field>"; returns true when recognised.
+    fn set(&self, field: &str, value: f32) -> bool {
+        match field {
+            "active" => {
+                self.active.store(value != 0.0, Ordering::Relaxed);
+                true
+            }
+            "time_ms" => {
+                self.time_ms
+                    .store(value.clamp(1.0, 1200.0).to_bits(), Ordering::Relaxed);
+                true
+            }
+            "feedback" => {
+                self.feedback
+                    .store(value.clamp(0.0, 0.9).to_bits(), Ordering::Relaxed);
+                true
+            }
+            "mix" => {
+                self.mix
+                    .store(value.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
 struct Settings {
     reverb: Reverb,
     chorus: Chorus,
+    delay: Delay,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -82,6 +158,7 @@ struct App {
     fluid_addr: String,
     tx: broadcast::Sender<String>,
     monitored: StdMutex<HashSet<String>>,
+    delay: Arc<DelayParams>,
 }
 
 /// Send one command to the FluidSynth shell and read the response until the
@@ -157,7 +234,7 @@ fn parse_preset_line(font: u32, line: &str) -> Option<Preset> {
     })
 }
 
-async fn read_state(addr: &str) -> Result<SynthState, String> {
+async fn read_state(addr: &str, delay: &DelayParams) -> Result<SynthState, String> {
     let mut st = SynthState::default();
 
     // one connection: all numeric settings, the font list and channel presets
@@ -204,6 +281,7 @@ async fn read_state(addr: &str) -> Result<SynthState, String> {
         depth: val(9),
         level: val(10),
     };
+    st.settings.delay = delay.snapshot();
 
     for line in lines.iter().skip(11) {
         let t = line.trim();
@@ -248,7 +326,7 @@ fn state_message(st: &SynthState) -> String {
 }
 
 async fn broadcast_state(app: &Arc<App>) {
-    match read_state(&app.fluid_addr).await {
+    match read_state(&app.fluid_addr, &app.delay).await {
         Ok(st) => {
             let _ = app.tx.send(state_message(&st));
         }
@@ -278,7 +356,7 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
         }
         "gain" => {
             let value = msg.get("value").and_then(|v| v.as_f64()).unwrap_or(0.5);
-            let value = value.clamp(0.0, 2.0);
+            let value = value.clamp(0.0, 5.0);
             // shell "gain" is a no-op on 2.4.x; the real-time setting works
             fluid_cmd(&app.fluid_addr, &format!("set synth.gain {value:.3}")).await?;
         }
@@ -306,10 +384,6 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
                 .get("name")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| "set: missing name".to_string())?;
-            // only realtime synth.* settings are exposed to the UI
-            if !name.starts_with("synth.") || name.contains(' ') {
-                return Err(format!("setting not allowed: {name}"));
-            }
             let value = match msg.get("value") {
                 Some(Value::String(s)) => s.clone(),
                 Some(other) => other.to_string(),
@@ -318,7 +392,21 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             if value.contains(' ') || value.len() > 32 {
                 return Err("set: bad value".to_string());
             }
-            fluid_cmd(&app.fluid_addr, &format!("set {name} {value}")).await?;
+            if let Some(field) = name.strip_prefix("delay.") {
+                // delay lives in the audio bridge, not in FluidSynth
+                let v: f32 = value
+                    .parse()
+                    .map_err(|_| "delay: numeric value expected".to_string())?;
+                if !app.delay.set(field, v) {
+                    return Err(format!("unknown delay param: {field}"));
+                }
+            } else {
+                // only realtime synth.* settings are exposed to the UI
+                if !name.starts_with("synth.") || name.contains(' ') {
+                    return Err(format!("setting not allowed: {name}"));
+                }
+                fluid_cmd(&app.fluid_addr, &format!("set {name} {value}")).await?;
+            }
         }
         "load" => {
             let path = msg
@@ -392,9 +480,10 @@ fn parse_note_line(line: &str) -> Option<(bool, u8, u8)> {
 }
 
 async fn monitor_port(app: Arc<App>, port: String) {
-    let child = Command::new("aseqdump")
-        .arg("-p")
-        .arg(&port)
+    // stdbuf -oL: aseqdump block-buffers stdout when piped, which made the
+    // on-screen keyboard lag behind the real key presses
+    let child = Command::new("stdbuf")
+        .args(["-oL", "aseqdump", "-p", &port])
         .stdout(Stdio::piped())
         .spawn();
     let mut child = match child {
@@ -484,28 +573,67 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
     let mut stdout = rec.stdout.take().ok_or("no arecord stdout")?;
     let mut stdin = play.stdin.take().ok_or("no aplay stdin")?;
     let mut buf = vec![0u8; 4096]; // 1024 stereo frames ≈ 21 ms
+    let mut out_buf = vec![0u8; 4096];
     let mut last_sent = Instant::now() - Duration::from_millis(100);
+
+    // delay line (echo) implemented in-line; max 1200 ms at 48 kHz
+    const LINE_LEN: usize = 65536;
+    let mut line_l = vec![0.0f32; LINE_LEN];
+    let mut line_r = vec![0.0f32; LINE_LEN];
+    let mut w: usize = 0;
 
     loop {
         let n = stdout.read(&mut buf).await.map_err(|e| e.to_string())?;
         if n == 0 {
             return Err("capture stream closed".to_string());
         }
-        stdin
-            .write_all(&buf[..n])
-            .await
-            .map_err(|e| format!("aplay write: {e}"))?;
+        let frames = n / 4;
+        let delay_on = app.delay.active();
+        let delay_samples = ((app.delay.time_ms() / 1000.0 * 48000.0).round() as usize)
+            .clamp(1, LINE_LEN - 1);
+        let fb = app.delay.feedback();
+        let mix = app.delay.mix();
 
-        if last_sent.elapsed() >= Duration::from_millis(50) {
-            let frames = n / 4;
-            let mut peak_l: i32 = 0;
-            let mut peak_r: i32 = 0;
+        let mut peak_l: i32 = 0;
+        let mut peak_r: i32 = 0;
+
+        if delay_on {
+            for i in 0..frames {
+                let l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as f32 / 32768.0;
+                let r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as f32 / 32768.0;
+                let rl = (w + LINE_LEN - delay_samples) % LINE_LEN;
+                let dl = line_l[rl];
+                let dr = line_r[rl];
+                let ol = l + dl * mix;
+                let or = r + dr * mix;
+                line_l[w] = l + dl * fb;
+                line_r[w] = r + dr * fb;
+                w = (w + 1) % LINE_LEN;
+                let oi = (ol.clamp(-1.0, 1.0) * 32767.0) as i16;
+                let oj = (or.clamp(-1.0, 1.0) * 32767.0) as i16;
+                out_buf[i * 4..i * 4 + 2].copy_from_slice(&oi.to_le_bytes());
+                out_buf[i * 4 + 2..i * 4 + 4].copy_from_slice(&oj.to_le_bytes());
+                peak_l = peak_l.max((oi as i32).abs());
+                peak_r = peak_r.max((oj as i32).abs());
+            }
+            stdin
+                .write_all(&out_buf[..n])
+                .await
+                .map_err(|e| format!("aplay write: {e}"))?;
+        } else {
             for i in 0..frames {
                 let l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as i32;
                 let r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as i32;
                 peak_l = peak_l.max(l.abs());
                 peak_r = peak_r.max(r.abs());
             }
+            stdin
+                .write_all(&buf[..n])
+                .await
+                .map_err(|e| format!("aplay write: {e}"))?;
+        }
+
+        if last_sent.elapsed() >= Duration::from_millis(50) {
             let norm = |p: i32| -> f32 {
                 let v = (p as f32 / 32768.0).clamp(0.0, 1.0);
                 (v.sqrt() * 1000.0).round() / 1000.0
@@ -538,7 +666,7 @@ async fn handle_ws(socket: WebSocket, app: Arc<App>) {
     let (mut sink, mut stream) = socket.split();
     let mut rx = app.tx.subscribe();
 
-    match read_state(&app.fluid_addr).await {
+    match read_state(&app.fluid_addr, &app.delay).await {
         Ok(st) => {
             if sink
                 .send(Message::Text(state_message(&st).into()))
@@ -590,7 +718,7 @@ async fn handle_ws(socket: WebSocket, app: Arc<App>) {
 }
 
 async fn api_state(State(app): State<Arc<App>>) -> impl IntoResponse {
-    match read_state(&app.fluid_addr).await {
+    match read_state(&app.fluid_addr, &app.delay).await {
         Ok(st) => Json(json!({ "state": st })),
         Err(err) => Json(json!({ "error": err })),
     }
@@ -612,6 +740,7 @@ async fn main() {
         fluid_addr,
         tx,
         monitored: StdMutex::new(HashSet::new()),
+        delay: Arc::new(DelayParams::new()),
     });
 
     tokio::spawn(monitor_loop(app.clone()));

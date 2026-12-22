@@ -31,7 +31,7 @@
         <h2>Громкость</h2>
         <div class="volume-body">
           <div class="vslider">
-            <input id="gain" type="range" min="0" max="1.5" step="0.01" value="0.5"
+            <input id="gain" type="range" min="0" max="5" step="0.05" value="0.5"
                    aria-label="Громкость" />
           </div>
           <div class="vu" title="Уровень сигнала (L / R)">
@@ -59,6 +59,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 9c2.2-2.2 4.4 2.2 6.6 0s4.4 2.2 6.6 0 4.4 2.2 4.8 0M3 15c2.2-2.2 4.4 2.2 6.6 0s4.4 2.2 6.6 0 4.4 2.2 4.8 0"
                     fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button type="button" class="fx-btn" id="fxDelay"
+                  title="Задержка (эхо) — клик: вкл/выкл, двойной клик: настройки"
+                  aria-label="Задержка">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12h5l2.5-6 4 12 2.5-6h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M20 16h1M17.5 19h1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
           </button>
         </div>

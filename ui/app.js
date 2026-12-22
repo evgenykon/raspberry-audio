@@ -19,6 +19,7 @@
     vuR: $("vuR"),
     fxReverb: $("fxReverb"),
     fxChorus: $("fxChorus"),
+    fxDelay: $("fxDelay"),
     fxDialog: $("fxDialog"),
     fxDialogTitle: $("fxDialogTitle"),
     fxDialogBody: $("fxDialogBody"),
@@ -194,6 +195,14 @@
         { key: "level", setting: "synth.chorus.level", label: "Уровень", min: 0, max: 10, step: 0.1 },
       ],
     },
+    delay: {
+      title: "Задержка (эхо)",
+      params: [
+        { key: "time_ms", setting: "delay.time_ms", label: "Задержка, мс", min: 20, max: 1200, step: 10 },
+        { key: "feedback", setting: "delay.feedback", label: "Обратная связь", min: 0, max: 0.9, step: 0.01 },
+        { key: "mix", setting: "delay.mix", label: "Микс", min: 0, max: 1, step: 0.01 },
+      ],
+    },
   };
 
   function fxState(name) {
@@ -203,6 +212,7 @@
   function renderFxButtons() {
     if (el.fxReverb) el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
     if (el.fxChorus) el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
+    if (el.fxDelay) el.fxDelay.classList.toggle("active", !!fxState("delay").active);
   }
 
   function bindFxButton(btn, name) {
@@ -417,6 +427,7 @@
 
   bindFxButton(el.fxReverb, "reverb");
   bindFxButton(el.fxChorus, "chorus");
+  bindFxButton(el.fxDelay, "delay");
 
   if (el.loadFont && el.fontPath) {
     el.loadFont.addEventListener("click", () => {
