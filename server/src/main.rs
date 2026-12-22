@@ -178,7 +178,8 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
         "gain" => {
             let value = msg.get("value").and_then(|v| v.as_f64()).unwrap_or(0.5);
             let value = value.clamp(0.0, 2.0);
-            fluid_cmd(&app.fluid_addr, &format!("gain {value:.3}")).await?;
+            // shell "gain" is a no-op on 2.4.x; the real-time setting works
+            fluid_cmd(&app.fluid_addr, &format!("set synth.gain {value:.3}")).await?;
         }
         "note" => {
             let chan = msg.get("chan").and_then(|v| v.as_u64()).unwrap_or(0);
