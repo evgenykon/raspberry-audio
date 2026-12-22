@@ -244,6 +244,42 @@ output { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 38px; t
 
 .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.combo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.combo.grow { flex: 1 1 320px; min-width: 0; }
+
+.combo select {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+  min-width: 150px;
+  max-width: 100%;
+}
+
+.combo.grow select { flex: 1 1 auto; min-width: 0; }
+
+.combo select:focus { border-color: var(--accent); }
+
 .error {
   margin-top: 12px;
   padding: 8px 10px;

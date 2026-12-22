@@ -10,11 +10,12 @@
   const el = {
     status: $("status"),
     error: $("error"),
-    currentPresetText: $("currentPresetText"),
     // main page
     channels: $("channels"),
     presets: $("presets"),
     search: $("search"),
+    channelSelect: $("channelSelect"),
+    presetSelect: $("presetSelect"),
     // settings page
     gain: $("gain"),
     gainValue: $("gainValue"),
@@ -105,21 +106,46 @@
 
   function render() {
     if (!synth) return;
-    renderHeader();
     if (el.channels) renderChannels();
     if (el.presets) renderPresets();
+    if (el.channelSelect && el.presetSelect) renderCombos();
     if (el.gain) renderGain();
     if (el.reverb && el.chorus) renderToggles();
     if (el.fonts) renderFonts();
   }
 
-  function renderHeader() {
-    if (!el.currentPresetText) return;
-    const current = (synth.channels || []).find((c) => c.chan === selectedChan);
-    const bankNames = (synth.fonts || []).map(fontName).join(", ");
-    el.currentPresetText.textContent = current
-      ? `Сейчас: ${current.preset} (Ch ${selectedChan + 1})${bankNames ? " · " + bankNames : ""}`
-      : `Сейчас: — (Ch ${selectedChan + 1})`;
+  function renderCombos() {
+    const channels = synth.channels || [];
+    el.channelSelect.textContent = "";
+    for (const ch of channels) {
+      const opt = document.createElement("option");
+      opt.value = String(ch.chan);
+      opt.textContent = `Ch ${ch.chan + 1} — ${ch.preset}`;
+      el.channelSelect.append(opt);
+    }
+    el.channelSelect.value = String(selectedChan);
+
+    const current = channels.find((c) => c.chan === selectedChan);
+    const presets = synth.presets || [];
+    el.presetSelect.textContent = "";
+    const banks = new Map();
+    for (const p of presets) {
+      if (!banks.has(p.bank)) banks.set(p.bank, []);
+      banks.get(p.bank).push(p);
+    }
+    for (const bank of [...banks.keys()].sort((a, b) => a - b)) {
+      const group = document.createElement("optgroup");
+      group.label = bank === 0 ? "Банк 0 — мелодические" : bank === 128 ? "Банк 128 — ударные" : "Банк " + bank;
+      for (const p of banks.get(bank)) {
+        const opt = document.createElement("option");
+        opt.value = `${p.font}:${p.bank}:${p.prog}`;
+        opt.textContent = `${String(p.prog).padStart(3, "0")} — ${p.name}`;
+        group.append(opt);
+      }
+      el.presetSelect.append(group);
+    }
+    const match = current ? presets.find((p) => p.name === current.preset) : null;
+    if (match) el.presetSelect.value = `${match.font}:${match.bank}:${match.prog}`;
   }
 
   function renderChannels() {
@@ -135,9 +161,9 @@
       row.append(num, name);
       row.addEventListener("click", () => {
         selectedChan = ch.chan;
-        renderHeader();
         renderChannels();
         renderPresets();
+        if (el.channelSelect) renderCombos();
       });
       el.channels.append(row);
     }
@@ -238,6 +264,22 @@
     el.search.addEventListener("input", () => {
       search = el.search.value.trim().toLowerCase();
       renderPresets();
+    });
+  }
+
+  if (el.channelSelect) {
+    el.channelSelect.addEventListener("change", () => {
+      selectedChan = Number(el.channelSelect.value);
+      renderChannels();
+      renderPresets();
+      renderCombos();
+    });
+  }
+
+  if (el.presetSelect) {
+    el.presetSelect.addEventListener("change", () => {
+      const [font, bank, prog] = el.presetSelect.value.split(":").map(Number);
+      send({ type: "select", chan: selectedChan, font, bank, prog });
     });
   }
 

@@ -9,13 +9,20 @@
 <body data-page="main">
   <header>
     <h1>raspberry-audio</h1>
-    <div id="currentPreset" class="current-preset" aria-live="polite">
-      <span class="dot"></span>
-      <span id="currentPresetText">—</span>
-    </div>
     <div id="status" class="status off">нет соединения</div>
     <a class="icon-btn" href="settings.html" title="Настройки" aria-label="Настройки">⚙</a>
   </header>
+
+  <div class="toolbar">
+    <label class="combo">
+      <span>Канал</span>
+      <select id="channelSelect"></select>
+    </label>
+    <label class="combo grow">
+      <span>Банк звуков</span>
+      <select id="presetSelect"></select>
+    </label>
+  </div>
 
   <main class="two-col">
     <section class="panel channels">
