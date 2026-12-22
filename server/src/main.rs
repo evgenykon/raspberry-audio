@@ -844,8 +844,8 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             "-t",
             "raw",
             "-q",
-            "--buffer-time=40000",
-            "--period-time=10000",
+            "--buffer-time=16000",
+            "--period-time=4000",
         ])
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -864,8 +864,8 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             "-t",
             "raw",
             "-q",
-            "--buffer-time=40000",
-            "--period-time=10000",
+            "--buffer-time=16000",
+            "--period-time=4000",
         ])
         .stdin(Stdio::piped())
         .kill_on_drop(true)
@@ -889,8 +889,8 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             .output()
             .await;
     });
-    let mut buf = vec![0u8; 4096]; // 1024 stereo frames ≈ 21 ms
-    let mut out_buf = vec![0u8; 4096];
+    let mut buf = vec![0u8; 2048]; // 512 stereo frames ≈ 10.7 ms
+    let mut out_buf = vec![0u8; 2048];
     let mut last_sent = Instant::now() - Duration::from_millis(100);
 
     // delay line (echo) implemented in-line; max 1200 ms at 48 kHz
