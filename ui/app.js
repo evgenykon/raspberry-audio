@@ -36,6 +36,9 @@
     loopClear: $("loopClear"),
     loopChan: $("loopChan"),
     loopStatus: $("loopStatus"),
+    loopTrack: $("loopTrack"),
+    loopCanvas: $("loopCanvas"),
+    loopHead: $("loopHead"),
     sigReset: $("sigReset"),
     sigAllNotesOff: $("sigAllNotesOff"),
     sigAllSoundOff: $("sigAllSoundOff"),
@@ -123,6 +126,8 @@
         setLevel(msg.l, msg.r);
       } else if (msg.type === "param") {
         applyParamMessage(msg.setting, msg.value);
+      } else if (msg.type === "loop_pos") {
+        moveLoopHead(msg.pos, msg.len);
       } else if (msg.type === "cc") {
         showMidiSignal(`CC ${msg.ctrl}: ${msg.value}`);
       } else if (msg.type === "error") {
@@ -941,6 +946,67 @@
     btnBind(el.loopClear, "clear", "Лупер: очистить", "loop:clear");
   }
 
+  function moveLoopHead(pos, len) {
+    if (!el.loopHead || !len) return;
+    const pct = Math.max(0, Math.min(100, ((pos % len) / len) * 100));
+    el.loopHead.style.display = "";
+    el.loopHead.style.left = pct + "%";
+  }
+
+  function drawLoopTrack() {
+    const track = el.loopTrack;
+    const cv = el.loopCanvas;
+    if (!track || !cv || !synth || !synth.looper) return;
+    const l = synth.looper;
+    const notes = l.notes || [];
+    if (!notes.length || !l.length_ms) {
+      track.hidden = true;
+      return;
+    }
+    track.hidden = false;
+    const w = cv.clientWidth || 400;
+    const h = cv.clientHeight || 72;
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    // сетка по времени (8 долей)
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 8; i++) {
+      const x = (w * i) / 8;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    let minKey = 127;
+    let maxKey = 0;
+    for (const n of notes) {
+      if (n.key < minKey) minKey = n.key;
+      if (n.key > maxKey) maxKey = n.key;
+    }
+    const span = Math.max(12, maxKey - minKey + 1);
+    const band = h / span;
+    const len = l.length_ms;
+    for (const n of notes) {
+      const x = (n.start_ms / len) * w;
+      const bw = Math.max(4, (n.dur_ms / len) * w);
+      const bh = Math.max(4, band * 0.65);
+      const y = h - (n.key - minKey + 1) * band + (band - bh) / 2;
+      const bwClamped = Math.min(bw, w - x);
+      ctx.fillStyle = "#4aa8ff";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, bwClamped, bh, Math.min(3, bh / 2));
+      else ctx.rect(x, y, bwClamped, bh);
+      ctx.fill();
+    }
+  }
+
   function renderLooper() {
     if (!el.loopStatus || !synth || !synth.looper) return;
     const l = synth.looper;
@@ -965,6 +1031,8 @@
     } else {
       el.loopStatus.textContent = "—";
     }
+    if (el.loopHead && l.mode !== "playing") el.loopHead.style.display = "none";
+    drawLoopTrack();
   }
 
   // ---- группы клавиш (зоны): разноцветные полосы под клавиатурой ----
@@ -1619,6 +1687,9 @@
   initLooper();
   renderLooper();
   if (el.fxDialog) el.fxDialog.addEventListener("close", () => { bindDialogTarget = null; });
+  window.addEventListener("resize", () => {
+    if (el.loopTrack && !el.loopTrack.hidden) drawLoopTrack();
+  });
 
   // MIDI bind rows: master gain and preset next/prev
   const bindRows = [

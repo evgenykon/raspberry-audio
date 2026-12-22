@@ -336,6 +336,32 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   font-size: 12px;
 }
 
+.loop-track {
+  position: relative;
+  margin-top: 10px;
+  height: 72px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0d1014;
+  overflow: hidden;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.loop-track canvas { width: 100%; height: 100%; display: block; }
+
+.loop-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  transform: translateX(-1px);
+  pointer-events: none;
+  will-change: left;
+}
+
 .fx-presets { display: flex; align-items: center; gap: 6px; }
 
 .fx-presets select {

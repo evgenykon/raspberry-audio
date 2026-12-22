@@ -168,6 +168,14 @@ struct LooperView {
     length_ms: u32,
     events: usize,
     chan: u8,
+    notes: Vec<LoopNote>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct LoopNote {
+    start_ms: u32,
+    dur_ms: u32,
+    key: u8,
 }
 
 /// A hardware MIDI button ("cc:64") or key ("note:60") bound to a control.
@@ -478,6 +486,27 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
     st.settings.fx = app.fx.lock().unwrap().clone();
     {
         let l = app.looper.lock().unwrap();
+        // сворачиваем пары noteon/noteoff в отрезки для отрисовки дорожки
+        let mut notes: Vec<LoopNote> = Vec::new();
+        let mut open: HashMap<u8, u32> = HashMap::new();
+        for ev in &l.events {
+            if ev.on {
+                open.insert(ev.key, ev.t_ms);
+            } else if let Some(start) = open.remove(&ev.key) {
+                notes.push(LoopNote {
+                    start_ms: start,
+                    dur_ms: ev.t_ms.saturating_sub(start).max(40),
+                    key: ev.key,
+                });
+            }
+        }
+        for (key, start) in open {
+            notes.push(LoopNote {
+                start_ms: start,
+                dur_ms: l.length_ms.saturating_sub(start).max(40),
+                key,
+            });
+        }
         st.looper = LooperView {
             mode: match l.mode {
                 LoopMode::Idle => "idle",
@@ -488,6 +517,7 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
             length_ms: l.length_ms,
             events: l.events.len(),
             chan: l.chan,
+            notes,
         };
     }
 }
@@ -1115,6 +1145,10 @@ async fn loop_playback(app: Arc<App>, gen: u64) {
             if now >= len {
                 break;
             }
+            let _ = app.tx.send(
+                json!({ "type": "loop_pos", "pos": now.as_millis() as u32, "len": length })
+                    .to_string(),
+            );
             let chunk = (len - now).min(Duration::from_millis(40));
             tokio::time::sleep(chunk).await;
             let l = app.looper.lock().unwrap();
