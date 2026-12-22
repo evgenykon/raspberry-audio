@@ -16,7 +16,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -156,18 +156,66 @@ struct SynthState {
     learning: Option<String>,
 }
 
-/// A hardware MIDI button ("cc:64") or key ("note:60") bound to an effect toggle.
-#[derive(Clone, Debug)]
+/// A hardware MIDI button ("cc:64") or key ("note:60") bound to a control.
+/// Target ids: "fx:<effect>" (toggle), "param:<setting>" (CC 0..127 -> min..max),
+/// "act:preset_next" / "act:preset_prev" (instrument change).
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Binding {
     kind: String,
     num: u8,
     chan: u8,
+    #[serde(default)]
+    min: f32,
+    #[serde(default)]
+    max: f32,
 }
 
 #[derive(Default)]
 struct Bindings {
     map: HashMap<String, Binding>,
     learning: Option<String>,
+    learn_min: f32,
+    learn_max: f32,
+}
+
+fn bindings_path() -> String {
+    std::env::var("BINDINGS_FILE").unwrap_or_else(|_| "bindings.json".to_string())
+}
+
+fn save_bindings(b: &Bindings) {
+    if let Ok(json) = serde_json::to_string(&b.map) {
+        let _ = std::fs::write(bindings_path(), json);
+    }
+}
+
+fn load_bindings() -> HashMap<String, Binding> {
+    std::fs::read_to_string(bindings_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn valid_target(t: &str) -> bool {
+    matches!(
+        t,
+        "fx:reverb"
+            | "fx:chorus"
+            | "fx:delay"
+            | "param:gain"
+            | "param:delay.time_ms"
+            | "param:delay.feedback"
+            | "param:delay.mix"
+            | "param:synth.reverb.room-size"
+            | "param:synth.reverb.damp"
+            | "param:synth.reverb.width"
+            | "param:synth.reverb.level"
+            | "param:synth.chorus.voices"
+            | "param:synth.chorus.speed"
+            | "param:synth.chorus.depth"
+            | "param:synth.chorus.level"
+            | "act:preset_next"
+            | "act:preset_prev"
+    )
 }
 
 struct App {
@@ -423,21 +471,29 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             fluid_multi(&app.fluid_addr, &cmds).await?;
         }
         "learn" => {
-            let effect = msg
-                .get("effect")
+            let target = msg
+                .get("target")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| "learn: missing effect".to_string())?;
-            if !matches!(effect, "reverb" | "chorus" | "delay") {
-                return Err(format!("learn: unknown effect {effect}"));
+                .ok_or_else(|| "learn: missing target".to_string())?;
+            if !valid_target(target) {
+                return Err(format!("learn: unknown target {target}"));
             }
-            app.bindings.lock().unwrap().learning = Some(effect.to_string());
+            let min = msg.get("min").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let max = msg.get("max").and_then(|v| v.as_f64()).unwrap_or(127.0) as f32;
+            let mut b = app.bindings.lock().unwrap();
+            b.learning = Some(target.to_string());
+            b.learn_min = min;
+            b.learn_max = max;
         }
         "unbind" => {
-            let effect = msg
-                .get("effect")
+            let target = msg
+                .get("target")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| "unbind: missing effect".to_string())?;
-            app.bindings.lock().unwrap().map.remove(effect);
+                .ok_or_else(|| "unbind: missing target".to_string())?;
+            let mut b = app.bindings.lock().unwrap();
+            b.map.remove(target);
+            b.learning = None;
+            save_bindings(&b);
         }
         "set" => {
             let name = msg
@@ -601,35 +657,37 @@ async fn monitor_port(app: Arc<App>, port: String) {
                 .send(json!({ "type": "note", "on": on, "key": key, "vel": vel }).to_string());
             if on {
                 let chan = parse_channel(&line);
-                handle_midi_trigger(&app, "note", key, chan).await;
+                handle_midi_trigger(&app, "note", key, chan, vel).await;
             }
         } else if let Some((chan, ctrl, value)) = parse_cc_line(&line) {
             let _ = app.tx.send(
                 json!({ "type": "cc", "chan": chan, "ctrl": ctrl, "value": value }).to_string(),
             );
-            if value >= 64 {
-                handle_midi_trigger(&app, "cc", ctrl, chan).await;
-            }
+            handle_midi_trigger(&app, "cc", ctrl, chan, value).await;
         }
     }
     let _ = child.kill().await;
 }
 
-/// A MIDI button was pressed: either store it as the binding being learned,
-/// or toggle the effect bound to it.
-async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8) {
+/// A MIDI event arrived: either store it as the binding being learned,
+/// or drive the control bound to it.
+async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, value: u8) {
     let learned = {
         let mut b = app.bindings.lock().unwrap();
-        if let Some(effect) = b.learning.clone() {
+        if let Some(target) = b.learning.clone() {
+            let (min, max) = (b.learn_min, b.learn_max);
             b.map.insert(
-                effect,
+                target,
                 Binding {
                     kind: kind.to_string(),
                     num,
                     chan,
+                    min,
+                    max,
                 },
             );
             b.learning = None;
+            save_bindings(&b);
             true
         } else {
             false
@@ -645,11 +703,64 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8) {
         b.map
             .iter()
             .find(|(_, bd)| bd.kind == kind && bd.num == num && bd.chan == chan)
-            .map(|(k, _)| k.clone())
+            .map(|(k, bd)| (k.clone(), bd.min, bd.max))
     };
-    if let Some(effect) = matched {
-        toggle_effect(app, &effect).await;
+    let Some((target, min, max)) = matched else {
+        return;
+    };
+
+    if let Some(setting) = target.strip_prefix("param:") {
+        // knobs: CC 0..127 mapped onto [min, max]; buttons (note) are ignored
+        if kind == "cc" {
+            let v = min + (value as f32 / 127.0) * (max - min);
+            apply_param(app, setting, v).await;
+        }
+    } else if let Some(effect) = target.strip_prefix("fx:") {
+        let pressed = if kind == "cc" { value >= 64 } else { true };
+        if pressed {
+            toggle_effect(app, effect).await;
+        }
+    } else if target == "act:preset_next" || target == "act:preset_prev" {
+        change_preset(app, target == "act:preset_next", chan).await;
     }
+}
+
+async fn apply_param(app: &Arc<App>, setting: &str, value: f32) {
+    if setting == "gain" {
+        let _ = fluid_cmd(
+            &app.fluid_addr,
+            &format!("set synth.gain {:.3}", value.clamp(0.0, 5.0)),
+        )
+        .await;
+    } else if let Some(field) = setting.strip_prefix("delay.") {
+        app.delay.set(field, value);
+    } else if setting.starts_with("synth.") {
+        let _ = fluid_cmd(&app.fluid_addr, &format!("set {setting} {value:.3}")).await;
+    }
+    broadcast_state(app).await;
+}
+
+async fn change_preset(app: &Arc<App>, next: bool, chan: u8) {
+    let Ok(st) = read_state(&app.fluid_addr, &app.delay).await else {
+        return;
+    };
+    if st.presets.is_empty() {
+        return;
+    }
+    // presets repeat drum kits per bank; look up by the current preset name
+    let cur = st.channels.iter().find(|c| c.chan == chan).map(|c| c.preset.clone());
+    let idx = cur
+        .and_then(|name| st.presets.iter().position(|p| p.name == name))
+        .unwrap_or(0);
+    let n = st.presets.len();
+    let new_idx = if next { (idx + 1) % n } else { (idx + n - 1) % n };
+    let p = &st.presets[new_idx];
+    let _ = fluid_cmd(
+        &app.fluid_addr,
+        &format!("select {chan} {} {} {}", p.font, p.bank, p.prog),
+    )
+    .await;
+    broadcast_state(app).await;
 }
 
 async fn toggle_effect(app: &Arc<App>, effect: &str) {
@@ -918,7 +1029,10 @@ async fn main() {
         tx,
         monitored: StdMutex::new(HashSet::new()),
         delay: Arc::new(DelayParams::new()),
-        bindings: StdMutex::new(Bindings::default()),
+        bindings: StdMutex::new(Bindings {
+            map: load_bindings(),
+            ..Bindings::default()
+        }),
     });
 
     tokio::spawn(monitor_loop(app.clone()));

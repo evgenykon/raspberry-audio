@@ -28,6 +28,15 @@
     sigAllSoundOff: $("sigAllSoundOff"),
     sigResetCtl: $("sigResetCtl"),
     sigSustainOff: $("sigSustainOff"),
+    gainBindValue: $("gainBindValue"),
+    gainBindBtn: $("gainBindBtn"),
+    gainBindClear: $("gainBindClear"),
+    nextBindValue: $("nextBindValue"),
+    nextBindBtn: $("nextBindBtn"),
+    nextBindClear: $("nextBindClear"),
+    prevBindValue: $("prevBindValue"),
+    prevBindBtn: $("prevBindBtn"),
+    prevBindClear: $("prevBindClear"),
     // settings page
     channelSelect: $("channelSelect"),
     fonts: $("fonts"),
@@ -127,6 +136,23 @@
     if (el.fxReverb) renderFxButtons();
     if (el.fonts) renderFonts();
     renderFxDialog();
+    renderBindRows();
+  }
+
+  function renderBindRows() {
+    const rows = [
+      ["param:gain", el.gainBindValue],
+      ["act:preset_next", el.nextBindValue],
+      ["act:preset_prev", el.prevBindValue],
+    ];
+    for (const [target, v] of rows) {
+      if (!v) continue;
+      if (synth.learning === target) v.textContent = "…";
+      else {
+        const b = (synth.bindings || {})[target];
+        v.textContent = b ? fmtBinding(b) : "—";
+      }
+    }
   }
 
   function renderChannelSelect() {
@@ -306,6 +332,19 @@
         }, 120);
       });
       row.append(label, input, out);
+      const pBindBtn = document.createElement("button");
+      pBindBtn.type = "button";
+      pBindBtn.className = "param-bind-btn";
+      pBindBtn.textContent = "MIDI";
+      pBindBtn.title = "Назначить MIDI-ручку (CC) на этот параметр";
+      pBindBtn.addEventListener("click", () => {
+        send({ type: "learn", target: "param:" + p.setting, min: p.min, max: p.max });
+      });
+      const pBindVal = document.createElement("span");
+      pBindVal.className = "param-bind-val";
+      pBindVal.dataset.setting = p.setting;
+      pBindVal.textContent = "—";
+      row.append(pBindBtn, pBindVal);
       el.fxDialogBody.append(row);
     }
 
@@ -326,14 +365,14 @@
     bindBtn.id = "fxBindBtn";
     bindBtn.textContent = "Назначить";
     bindBtn.addEventListener("click", () => {
-      send({ type: "learn", effect: name });
+      send({ type: "learn", target: "fx:" + name });
     });
     const unbindBtn = document.createElement("button");
     unbindBtn.type = "button";
     unbindBtn.id = "fxUnbindBtn";
     unbindBtn.textContent = "Сбросить";
     unbindBtn.addEventListener("click", () => {
-      send({ type: "unbind", effect: name });
+      send({ type: "unbind", target: "fx:" + name });
     });
     bindRow.append(bindVal, bindBtn, unbindBtn);
     const bindHint = document.createElement("div");
@@ -364,10 +403,22 @@
     const bindHint = el.fxDialogBody.querySelector("#fxLearnHint");
     const learning = synth.learning === fxDialogFor;
     if (bindVal) {
-      const b = (synth.bindings || {})[fxDialogFor];
+      const b = (synth.bindings || {})["fx:" + fxDialogFor];
       bindVal.textContent = learning ? "ожидание кнопки…" : b ? fmtBinding(b) : "не назначена";
     }
     if (bindHint) bindHint.hidden = !learning;
+
+    // per-parameter MIDI knob bindings
+    for (const p of def.params) {
+      const elv = el.fxDialogBody.querySelector(`.param-bind-val[data-setting="${p.setting}"]`);
+      if (!elv) continue;
+      const target = "param:" + p.setting;
+      if (synth.learning === target) elv.textContent = "…";
+      else {
+        const b = (synth.bindings || {})[target];
+        elv.textContent = b ? fmtBinding(b) : "—";
+      }
+    }
   }
 
   function fmtBinding(b) {
@@ -514,6 +565,17 @@
   bindFxButton(el.fxReverb, "reverb");
   bindFxButton(el.fxChorus, "chorus");
   bindFxButton(el.fxDelay, "delay");
+
+  // MIDI bind rows: master gain and preset next/prev
+  const bindRows = [
+    ["param:gain", 0, 5, el.gainBindBtn, el.gainBindClear],
+    ["act:preset_next", 0, 127, el.nextBindBtn, el.nextBindClear],
+    ["act:preset_prev", 0, 127, el.prevBindBtn, el.prevBindClear],
+  ];
+  for (const [target, min, max, btn, clear] of bindRows) {
+    if (btn) btn.addEventListener("click", () => send({ type: "learn", target, min, max }));
+    if (clear) clear.addEventListener("click", () => send({ type: "unbind", target }));
+  }
 
   if (el.loadFont && el.fontPath) {
     el.loadFont.addEventListener("click", () => {

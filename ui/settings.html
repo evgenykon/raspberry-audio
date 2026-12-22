@@ -33,6 +33,23 @@
     </section>
 
     <section class="panel">
+      <h2>MIDI-управление</h2>
+      <p class="hint">Кнопка или ручка MIDI-клавиатуры, назначенная на смену инструмента.</p>
+      <div class="midi-bind-row">
+        <span class="midi-tag">Следующий</span>
+        <span id="nextBindValue" class="midi-bind-value">—</span>
+        <button type="button" id="nextBindBtn">Назначить</button>
+        <button type="button" id="nextBindClear">×</button>
+      </div>
+      <div class="midi-bind-row">
+        <span class="midi-tag">Предыдущий</span>
+        <span id="prevBindValue" class="midi-bind-value">—</span>
+        <button type="button" id="prevBindBtn">Назначить</button>
+        <button type="button" id="prevBindClear">×</button>
+      </div>
+    </section>
+
+    <section class="panel">
       <h2>Действия</h2>
       <div class="row buttons">
         <button id="testNote" type="button">▶ Тестовая нота</button>
