@@ -224,26 +224,66 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   font-variant-numeric: tabular-nums;
 }
 
+.fx-chain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.fx-jack {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+
+.fx-wire { display: inline-flex; align-items: center; }
+.fx-wire svg { width: 44px; height: 36px; display: block; overflow: visible; }
+.fx-wire path { fill: none; stroke: #8b98ab; stroke-width: 4; stroke-linecap: round; }
+
 .fx-btn {
   position: relative;
-  width: 52px;
-  height: 52px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--panel-2);
-  color: var(--muted);
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.fx-btn .pedal {
+  width: 104px;
+  height: 138px;
+  display: block;
+  filter: saturate(0.4) brightness(0.7);
+  transition: filter 0.15s ease;
+}
+
+.fx-btn:hover .pedal { filter: saturate(0.8) brightness(0.9); }
+
+.fx-btn.active .pedal {
+  filter: saturate(1.15) brightness(1.05) drop-shadow(0 0 10px rgba(74, 168, 255, 0.55));
+}
+
+.fx-btn .pedal-led { fill: #2b2f36; transition: fill 0.15s ease; }
+
+.fx-btn.active .pedal-led {
+  fill: #7dffa1;
+  filter: drop-shadow(0 0 6px #7dffa1);
 }
 
 .fx-btn.busy::after {
   content: "";
   position: absolute;
-  inset: -5px;
-  border-radius: 50%;
+  inset: -6px;
+  border-radius: 22px;
   border: 3px solid transparent;
   border-top-color: var(--accent);
   border-right-color: var(--accent);
@@ -254,17 +294,6 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 
 @keyframes fxspin {
   to { transform: rotate(360deg); }
-}
-
-.fx-btn svg { width: 28px; height: 28px; }
-
-.fx-btn:hover { border-color: var(--accent-2); color: var(--text); }
-
-.fx-btn.active {
-  background: #17304a;
-  border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: 0 0 14px rgba(74, 168, 255, 0.45);
 }
 
 .fx-dialog {
