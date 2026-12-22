@@ -7,7 +7,7 @@ Wants=sound.target
 User=effus
 Group=audio
 Environment=SOUND_FONT=/usr/share/sounds/sf2/FluidR3_GM.sf2
-ExecStart=/usr/bin/fluidsynth -i -s -a alsa -m alsa_seq -r 48000 -z 256 -g 0.5 -o audio.alsa.device=hw:0,0 -o audio.periods=4 -o midi.autoconnect=1 -o midi.portname=audiopi $SOUND_FONT
+ExecStart=/usr/bin/fluidsynth -i -s -a alsa -m alsa_seq -r 48000 -z 256 -g 0.5 -o audio.alsa.device=hw:Loopback,0,0 -o audio.periods=4 -o midi.autoconnect=1 -o midi.portname=audiopi $SOUND_FONT
 Restart=always
 RestartSec=2
 Nice=-10

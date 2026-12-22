@@ -7,6 +7,9 @@ Wants=network-online.target fluidsynth.service
 User=effus
 Environment=FLUID_ADDR=127.0.0.1:9800
 Environment=BIND_ADDR=0.0.0.0:3000
+Environment=AUDIO_BRIDGE=1
+Environment=LOOPBACK_IN=hw:Loopback,1,0
+Environment=AUDIO_OUT=hw:0,0
 ExecStart=/usr/local/bin/audio-server
 Restart=always
 RestartSec=2

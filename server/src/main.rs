@@ -3,9 +3,11 @@
 //
 // Env: FLUID_ADDR (127.0.0.1:9800), BIND_ADDR (0.0.0.0:3000)
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -15,8 +17,9 @@ use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
+use tokio::process::Command;
 use tokio::sync::broadcast;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -43,9 +46,27 @@ struct Channel {
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
+struct Reverb {
+    active: bool,
+    room_size: f32,
+    damp: f32,
+    width: f32,
+    level: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+struct Chorus {
+    active: bool,
+    voices: i32,
+    speed: f32,
+    depth: f32,
+    level: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
 struct Settings {
-    reverb: bool,
-    chorus: bool,
+    reverb: Reverb,
+    chorus: Chorus,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -60,6 +81,7 @@ struct SynthState {
 struct App {
     fluid_addr: String,
     tx: broadcast::Sender<String>,
+    monitored: StdMutex<HashSet<String>>,
 }
 
 /// Send one command to the FluidSynth shell and read the response until the
@@ -73,6 +95,38 @@ async fn fluid_cmd(addr: &str, cmd: &str) -> Result<String, String> {
 
     stream
         .write_all(format!("{cmd}\n").as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    stream.flush().await.ok();
+
+    let mut out: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match tokio::time::timeout(IDLE_TIMEOUT, stream.read(&mut buf)).await {
+            Ok(Ok(0)) => break,
+            Ok(Ok(n)) => out.extend_from_slice(&buf[..n]),
+            Ok(Err(e)) => return Err(e.to_string()),
+            Err(_) => break,
+        }
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// Send several commands on one TCP connection and read the combined output
+/// until the stream goes quiet (one idle wait instead of one per command).
+async fn fluid_multi(addr: &str, cmds: &[String]) -> Result<String, String> {
+    let mut stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr))
+        .await
+        .map_err(|_| format!("fluidsynth shell at {addr}: connect timeout"))?
+        .map_err(|e| format!("fluidsynth shell at {addr}: {e}"))?;
+
+    let mut payload = String::new();
+    for c in cmds {
+        payload.push_str(c);
+        payload.push('\n');
+    }
+    stream
+        .write_all(payload.as_bytes())
         .await
         .map_err(|e| e.to_string())?;
     stream.flush().await.ok();
@@ -106,27 +160,73 @@ fn parse_preset_line(font: u32, line: &str) -> Option<Preset> {
 async fn read_state(addr: &str) -> Result<SynthState, String> {
     let mut st = SynthState::default();
 
-    let gain = fluid_cmd(addr, "get synth.gain").await?;
-    st.gain = gain.trim().parse().unwrap_or(0.0);
+    // one connection: all numeric settings, the font list and channel presets
+    let cmds: Vec<String> = [
+        "get synth.gain",
+        "get synth.reverb.active",
+        "get synth.reverb.room-size",
+        "get synth.reverb.damp",
+        "get synth.reverb.width",
+        "get synth.reverb.level",
+        "get synth.chorus.active",
+        "get synth.chorus.voices",
+        "get synth.chorus.speed",
+        "get synth.chorus.depth",
+        "get synth.chorus.level",
+        "fonts",
+        "channels",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = fluid_multi(addr, &cmds).await?;
+    let lines: Vec<&str> = out.lines().collect();
+    let val = |i: usize| -> f32 {
+        lines
+            .get(i)
+            .and_then(|l| l.trim().parse::<f32>().ok())
+            .unwrap_or(0.0)
+    };
+    let flag = |i: usize| -> bool { val(i) != 0.0 };
 
-    st.settings.reverb = fluid_cmd(addr, "get synth.reverb.active")
-        .await?
-        .trim()
-        == "1";
-    st.settings.chorus = fluid_cmd(addr, "get synth.chorus.active")
-        .await?
-        .trim()
-        == "1";
+    st.gain = val(0);
+    st.settings.reverb = Reverb {
+        active: flag(1),
+        room_size: val(2),
+        damp: val(3),
+        width: val(4),
+        level: val(5),
+    };
+    st.settings.chorus = Chorus {
+        active: flag(6) && val(6) > 0.0,
+        voices: val(7) as i32,
+        speed: val(8),
+        depth: val(9),
+        level: val(10),
+    };
 
-    let fonts_out = fluid_cmd(addr, "fonts").await?;
-    for line in fonts_out.lines().skip(1) {
-        let mut it = line.trim().split_whitespace();
+    for line in lines.iter().skip(11) {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("chan ") {
+            if let Some((num, name)) = rest.split_once(',') {
+                if let Ok(chan) = num.trim().parse::<u8>() {
+                    st.channels.push(Channel {
+                        chan,
+                        preset: name.trim().to_string(),
+                    });
+                }
+            }
+            continue;
+        }
+        let mut it = t.split_whitespace();
         if let (Some(id), Some(path)) = (it.next(), it.next()) {
             if let Ok(id) = id.parse::<u32>() {
-                st.fonts.push(FontInfo {
-                    id,
-                    path: path.to_string(),
-                });
+                if path.starts_with('/') {
+                    st.fonts.push(FontInfo {
+                        id,
+                        path: path.to_string(),
+                    });
+                }
             }
         }
     }
@@ -136,21 +236,6 @@ async fn read_state(addr: &str) -> Result<SynthState, String> {
         for line in out.lines() {
             if let Some(p) = parse_preset_line(f.id, line) {
                 st.presets.push(p);
-            }
-        }
-    }
-
-    let ch_out = fluid_cmd(addr, "channels").await?;
-    for line in ch_out.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("chan ") {
-            if let Some((num, name)) = rest.split_once(',') {
-                if let Ok(chan) = num.trim().parse::<u8>() {
-                    st.channels.push(Channel {
-                        chan,
-                        preset: name.trim().to_string(),
-                    });
-                }
             }
         }
     }
@@ -203,8 +288,14 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             let vel = msg.get("vel").and_then(|v| v.as_u64()).unwrap_or(100);
             if msg.get("on").and_then(|v| v.as_bool()).unwrap_or(true) {
                 fluid_cmd(&app.fluid_addr, &format!("noteon {chan} {key} {vel}")).await?;
+                let _ = app.tx.send(
+                    json!({ "type": "note", "on": true, "key": key, "vel": vel }).to_string(),
+                );
             } else {
                 fluid_cmd(&app.fluid_addr, &format!("noteoff {chan} {key}")).await?;
+                let _ = app.tx.send(
+                    json!({ "type": "note", "on": false, "key": key, "vel": 0 }).to_string(),
+                );
             }
         }
         "reset" => {
@@ -253,6 +344,190 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
         other => return Err(format!("unknown command: {other}")),
     }
     Ok(())
+}
+
+/// ALSA-seq MIDI monitor: subscribes to every hardware/kernel MIDI input port via
+/// `aseqdump` (alsa-utils) and rebroadcasts note events to WebSocket clients so the
+/// on-screen keyboard lights up while the user plays.
+fn parse_aseqdump_ports(text: &str) -> Vec<String> {
+    let mut ports = Vec::new();
+    for line in text.lines().skip(1) {
+        let line = line.trim_start();
+        let mut it = line.split_whitespace();
+        let Some(port) = it.next() else { continue };
+        if !port.contains(':') {
+            continue;
+        }
+        let rest = line[port.len()..].trim();
+        if rest.starts_with("System") || rest.starts_with("Midi Through") {
+            continue;
+        }
+        ports.push(port.to_string());
+    }
+    ports
+}
+
+fn parse_note_line(line: &str) -> Option<(bool, u8, u8)> {
+    let is_on = line.contains("Note on");
+    let is_off = line.contains("Note off");
+    if !is_on && !is_off {
+        return None;
+    }
+    let key: u8 = line
+        .split("note ")
+        .nth(1)?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    let vel: u8 = line
+        .split("velocity ")
+        .nth(1)?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(if is_on { 100 } else { 0 });
+    let on = is_on && vel > 0;
+    Some((on, key, vel))
+}
+
+async fn monitor_port(app: Arc<App>, port: String) {
+    let child = Command::new("aseqdump")
+        .arg("-p")
+        .arg(&port)
+        .stdout(Stdio::piped())
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let Some(stdout) = child.stdout.take() else { return };
+    let mut lines = BufReader::new(stdout).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if let Some((on, key, vel)) = parse_note_line(&line) {
+            let _ = app
+                .tx
+                .send(json!({ "type": "note", "on": on, "key": key, "vel": vel }).to_string());
+        }
+    }
+    let _ = child.kill().await;
+}
+
+async fn monitor_loop(app: Arc<App>) {
+    loop {
+        if let Ok(out) = Command::new("aseqdump").arg("-l").output().await {
+            let text = String::from_utf8_lossy(&out.stdout).to_string();
+            for port in parse_aseqdump_ports(&text) {
+                let fresh = {
+                    let mut set = app.monitored.lock().unwrap();
+                    set.insert(port.clone())
+                };
+                if fresh {
+                    let app2 = app.clone();
+                    let p = port.clone();
+                    tokio::spawn(async move {
+                        monitor_port(app2.clone(), p.clone()).await;
+                        app2.monitored.lock().unwrap().remove(&p);
+                    });
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+/// Audio bridge + VU meter: FluidSynth plays into the ALSA loopback card
+/// (`LOOPBACK_IN` names its capture side), the bridge copies the stream to the
+/// real output (`AUDIO_OUT`) and broadcasts peak levels as `{"type":"level"}`.
+async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), String> {
+    let mut rec = Command::new("arecord")
+        .args([
+            "-D",
+            in_dev,
+            "-f",
+            "S16_LE",
+            "-r",
+            "48000",
+            "-c",
+            "2",
+            "-t",
+            "raw",
+            "-q",
+            "--buffer-time=40000",
+            "--period-time=10000",
+        ])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("arecord: {e}"))?;
+    let mut play = Command::new("aplay")
+        .args([
+            "-D",
+            out_dev,
+            "-f",
+            "S16_LE",
+            "-r",
+            "48000",
+            "-c",
+            "2",
+            "-t",
+            "raw",
+            "-q",
+            "--buffer-time=40000",
+            "--period-time=10000",
+        ])
+        .stdin(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("aplay: {e}"))?;
+
+    let mut stdout = rec.stdout.take().ok_or("no arecord stdout")?;
+    let mut stdin = play.stdin.take().ok_or("no aplay stdin")?;
+    let mut buf = vec![0u8; 4096]; // 1024 stereo frames ≈ 21 ms
+    let mut last_sent = Instant::now() - Duration::from_millis(100);
+
+    loop {
+        let n = stdout.read(&mut buf).await.map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err("capture stream closed".to_string());
+        }
+        stdin
+            .write_all(&buf[..n])
+            .await
+            .map_err(|e| format!("aplay write: {e}"))?;
+
+        if last_sent.elapsed() >= Duration::from_millis(50) {
+            let frames = n / 4;
+            let mut peak_l: i32 = 0;
+            let mut peak_r: i32 = 0;
+            for i in 0..frames {
+                let l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as i32;
+                let r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as i32;
+                peak_l = peak_l.max(l.abs());
+                peak_r = peak_r.max(r.abs());
+            }
+            let norm = |p: i32| -> f32 {
+                let v = (p as f32 / 32768.0).clamp(0.0, 1.0);
+                (v.sqrt() * 1000.0).round() / 1000.0
+            };
+            let _ = app.tx.send(
+                json!({ "type": "level", "l": norm(peak_l), "r": norm(peak_r) }).to_string(),
+            );
+            last_sent = Instant::now();
+        }
+    }
+}
+
+async fn audio_bridge_loop(app: Arc<App>) {
+    let in_dev =
+        std::env::var("LOOPBACK_IN").unwrap_or_else(|_| "hw:Loopback,1,0".to_string());
+    let out_dev = std::env::var("AUDIO_OUT").unwrap_or_else(|_| "hw:0,0".to_string());
+    loop {
+        if let Err(err) = run_bridge(&app, &in_dev, &out_dev).await {
+            eprintln!("audio bridge ({in_dev} -> {out_dev}): {err}");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(app): State<Arc<App>>) -> impl IntoResponse {
@@ -332,8 +607,17 @@ async fn main() {
     let bind_addr =
         std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:3000".to_string());
 
-    let (tx, _) = broadcast::channel::<String>(64);
-    let app = Arc::new(App { fluid_addr, tx });
+    let (tx, _) = broadcast::channel::<String>(256);
+    let app = Arc::new(App {
+        fluid_addr,
+        tx,
+        monitored: StdMutex::new(HashSet::new()),
+    });
+
+    tokio::spawn(monitor_loop(app.clone()));
+    if std::env::var("AUDIO_BRIDGE").unwrap_or_else(|_| "0".to_string()) != "0" {
+        tokio::spawn(audio_bridge_loop(app.clone()));
+    }
 
     let router = Router::new()
         .route("/ws", get(ws_handler))

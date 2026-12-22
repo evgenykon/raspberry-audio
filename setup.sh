@@ -3,7 +3,7 @@
 # Run: sudo ./setup.sh   (env: AUDIO_DEVICE, GAIN, SOUND_FONT, SERVICE_USER, NEW_HOSTNAME)
 set -euo pipefail
 
-AUDIO_DEVICE="${AUDIO_DEVICE:-hw:0,0}"
+AUDIO_DEVICE="${AUDIO_DEVICE:-hw:Loopback,0,0}"
 GAIN="${GAIN:-0.5}"
 SOUND_FONT="${SOUND_FONT:-/usr/share/sounds/sf2/FluidR3_GM.sf2}"
 SERVICE_USER="${SERVICE_USER:-${SUDO_USER:-$(id -un)}}"
@@ -43,6 +43,10 @@ rm -f /tmp/fluidsynth.service.new
 
 echo "==> udev rule"
 install -Dm644 "$SCRIPT_DIR/udev/90-midi-fluidsynth.rules" /etc/udev/rules.d/90-midi-fluidsynth.rules
+
+echo "==> ALSA loopback module (for the VU meter bridge)"
+install -Dm644 "$SCRIPT_DIR/systemd/snd-aloop.conf" /etc/modules-load.d/snd-aloop.conf
+modprobe snd-aloop || true
 
 systemctl daemon-reload
 udevadm control --reload

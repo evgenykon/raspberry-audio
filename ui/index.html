@@ -14,41 +14,68 @@
   </header>
 
   <div class="toolbar">
-    <label class="combo">
-      <span>Канал</span>
-      <select id="channelSelect"></select>
-    </label>
     <label class="combo grow">
       <span>Банк звуков</span>
       <select id="presetSelect"></select>
     </label>
   </div>
 
-  <main class="rail-only">
+  <main class="play-col">
+    <section class="panel piano-panel">
+      <h2>Клавиатура</h2>
+      <div id="piano" class="piano"></div>
+    </section>
+
     <aside class="rail">
       <section class="panel volume-panel">
         <h2>Громкость</h2>
-        <div class="vslider">
-          <input id="gain" type="range" min="0" max="1.5" step="0.01" value="0.5"
-                 aria-label="Громкость" />
+        <div class="volume-body">
+          <div class="vslider">
+            <input id="gain" type="range" min="0" max="1.5" step="0.01" value="0.5"
+                   aria-label="Громкость" />
+          </div>
+          <div class="vu" title="Уровень сигнала (L / R)">
+            <div class="vu-bar"><div id="vuL" class="vu-fill"></div></div>
+            <div class="vu-bar"><div id="vuR" class="vu-fill"></div></div>
+          </div>
         </div>
         <output id="gainValue" class="vslider-value">0.50</output>
       </section>
 
       <section class="panel effects-panel">
         <h2>Эффекты</h2>
-        <label class="check-row">
-          <input id="reverb" type="checkbox" />
-          <span>Реверберация</span>
-        </label>
-        <label class="check-row">
-          <input id="chorus" type="checkbox" />
-          <span>Хорус</span>
-        </label>
+        <div class="fx-buttons">
+          <button type="button" class="fx-btn" id="fxReverb"
+                  title="Реверберация — клик: вкл/выкл, двойной клик: настройки"
+                  aria-label="Реверберация">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12h1.5M7 8c2.6 1.8 2.6 6.2 0 8M10.5 5c4.2 2.6 4.2 11.4 0 14M14 8c2.6 1.8 2.6 6.2 0 8M17.5 10c1.3 1 1.3 3 0 4"
+                    fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button type="button" class="fx-btn" id="fxChorus"
+                  title="Хорус — клик: вкл/выкл, двойной клик: настройки"
+                  aria-label="Хорус">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9c2.2-2.2 4.4 2.2 6.6 0s4.4 2.2 6.6 0 4.4 2.2 4.8 0M3 15c2.2-2.2 4.4 2.2 6.6 0s4.4 2.2 6.6 0 4.4 2.2 4.8 0"
+                    fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
       </section>
       <div id="error" class="error" hidden></div>
     </aside>
   </main>
+
+  <dialog id="fxDialog" class="fx-dialog">
+    <form method="dialog">
+      <h3 id="fxDialogTitle">—</h3>
+      <div id="fxDialogBody" class="fx-dialog-body"></div>
+      <div class="row buttons">
+        <button type="submit" class="fx-close">Закрыть</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

@@ -11,16 +11,19 @@
     status: $("status"),
     error: $("error"),
     // main page
-    channels: $("channels"),
-    presets: $("presets"),
-    search: $("search"),
-    channelSelect: $("channelSelect"),
     presetSelect: $("presetSelect"),
-    // settings page
+    piano: $("piano"),
     gain: $("gain"),
     gainValue: $("gainValue"),
-    reverb: $("reverb"),
-    chorus: $("chorus"),
+    vuL: $("vuL"),
+    vuR: $("vuR"),
+    fxReverb: $("fxReverb"),
+    fxChorus: $("fxChorus"),
+    fxDialog: $("fxDialog"),
+    fxDialogTitle: $("fxDialogTitle"),
+    fxDialogBody: $("fxDialogBody"),
+    // settings page
+    channelSelect: $("channelSelect"),
     fonts: $("fonts"),
     fontPath: $("fontPath"),
     loadFont: $("loadFont"),
@@ -29,12 +32,13 @@
     refresh: $("refresh"),
   };
 
+  const CHAN_KEY = "audiopi.channel";
   let ws = null;
   let reconnectDelay = 1000;
   let synth = null;
-  let selectedChan = 0;
-  let search = "";
+  let selectedChan = Math.max(0, Number(localStorage.getItem(CHAN_KEY) || "0") || 0);
   let gainDragging = false;
+  let fxDialogFor = null;
 
   function setStatus(text, ok) {
     if (!el.status) return;
@@ -79,6 +83,10 @@
       if (msg.type === "state" && msg.state) {
         synth = msg.state;
         render();
+      } else if (msg.type === "note") {
+        setKeyLit(msg.key, !!msg.on);
+      } else if (msg.type === "level") {
+        setLevel(msg.l, msg.r);
       } else if (msg.type === "error") {
         showError(msg.message || "ошибка");
       }
@@ -106,16 +114,17 @@
 
   function render() {
     if (!synth) return;
-    if (el.channels) renderChannels();
-    if (el.presets) renderPresets();
-    if (el.channelSelect && el.presetSelect) renderCombos();
+    if (el.presetSelect) renderPresetSelect();
+    if (el.channelSelect) renderChannelSelect();
     if (el.gain) renderGain();
-    if (el.reverb && el.chorus) renderToggles();
+    if (el.fxReverb) renderFxButtons();
     if (el.fonts) renderFonts();
+    renderFxDialog();
   }
 
-  function renderCombos() {
+  function renderChannelSelect() {
     const channels = synth.channels || [];
+    if (channels.length && !channels.some((c) => c.chan === selectedChan)) selectedChan = channels[0].chan;
     el.channelSelect.textContent = "";
     for (const ch of channels) {
       const opt = document.createElement("option");
@@ -124,7 +133,10 @@
       el.channelSelect.append(opt);
     }
     el.channelSelect.value = String(selectedChan);
+  }
 
+  function renderPresetSelect() {
+    const channels = synth.channels || [];
     const current = channels.find((c) => c.chan === selectedChan);
     const presets = synth.presets || [];
     el.presetSelect.textContent = "";
@@ -148,75 +160,7 @@
     if (match) el.presetSelect.value = `${match.font}:${match.bank}:${match.prog}`;
   }
 
-  function renderChannels() {
-    el.channels.textContent = "";
-    for (const ch of synth.channels || []) {
-      const row = document.createElement("div");
-      row.className = "channel" + (ch.chan === selectedChan ? " active" : "");
-      const num = document.createElement("span");
-      num.className = "num";
-      num.textContent = "Ch " + (ch.chan + 1);
-      const name = document.createElement("span");
-      name.textContent = ch.preset;
-      row.append(num, name);
-      row.addEventListener("click", () => {
-        selectedChan = ch.chan;
-        renderChannels();
-        renderPresets();
-        if (el.channelSelect) renderCombos();
-      });
-      el.channels.append(row);
-    }
-  }
-
-  function renderPresets() {
-    if (!el.presets) return;
-    el.presets.textContent = "";
-    const current = (synth.channels || []).find((c) => c.chan === selectedChan);
-    const list = (synth.presets || []).filter((p) => {
-      if (!search) return true;
-      return p.name.toLowerCase().includes(search);
-    });
-
-    const banks = new Map();
-    for (const p of list) {
-      if (!banks.has(p.bank)) banks.set(p.bank, []);
-      banks.get(p.bank).push(p);
-    }
-
-    for (const bank of [...banks.keys()].sort((a, b) => a - b)) {
-      const title = document.createElement("div");
-      title.className = "bank-title";
-      const label = bank === 0 ? "Банк 0 — мелодические" : bank === 128 ? "Банк 128 — ударные" : "Банк " + bank;
-      title.textContent = label + " → Канал " + (selectedChan + 1);
-      el.presets.append(title);
-
-      for (const p of banks.get(bank)) {
-        const row = document.createElement("div");
-        row.className = "preset" + (current && current.preset === p.name ? " current" : "");
-        const code = document.createElement("span");
-        code.className = "code";
-        code.textContent = String(p.prog).padStart(3, "0");
-        const name = document.createElement("span");
-        name.textContent = p.name;
-        row.append(code, name);
-        row.addEventListener("click", () => {
-          send({ type: "select", chan: selectedChan, font: p.font, bank: p.bank, prog: p.prog });
-        });
-        el.presets.append(row);
-      }
-    }
-
-    if (!list.length) {
-      const empty = document.createElement("p");
-      empty.className = "hint";
-      empty.textContent = "ничего не найдено";
-      el.presets.append(empty);
-    }
-  }
-
   function renderGain() {
-    if (!el.gain) return;
     const gain = typeof synth.gain === "number" ? synth.gain : 0.5;
     if (!gainDragging) {
       el.gain.value = String(gain);
@@ -224,13 +168,119 @@
     }
   }
 
-  function renderToggles() {
-    el.reverb.checked = !!(synth.settings && synth.settings.reverb);
-    el.chorus.checked = !!(synth.settings && synth.settings.chorus);
+  function setLevel(l, r) {
+    const norm = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+    if (el.vuL) el.vuL.style.height = norm(l) * 100 + "%";
+    if (el.vuR) el.vuR.style.height = norm(r) * 100 + "%";
+  }
+
+  // ---- effects: icon buttons + parameter dialog ----
+  const FX_DEFS = {
+    reverb: {
+      title: "Реверберация",
+      params: [
+        { key: "room_size", setting: "synth.reverb.room-size", label: "Размер комнаты", min: 0, max: 1.2, step: 0.01 },
+        { key: "damp", setting: "synth.reverb.damp", label: "Демпфирование", min: 0, max: 1, step: 0.01 },
+        { key: "width", setting: "synth.reverb.width", label: "Ширина стерео", min: 0, max: 100, step: 1 },
+        { key: "level", setting: "synth.reverb.level", label: "Уровень", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    chorus: {
+      title: "Хорус",
+      params: [
+        { key: "voices", setting: "synth.chorus.voices", label: "Голоса", min: 0, max: 8, step: 1 },
+        { key: "speed", setting: "synth.chorus.speed", label: "Скорость, Гц", min: 0.1, max: 5, step: 0.05 },
+        { key: "depth", setting: "synth.chorus.depth", label: "Глубина, мс", min: 0, max: 21, step: 0.5 },
+        { key: "level", setting: "synth.chorus.level", label: "Уровень", min: 0, max: 10, step: 0.1 },
+      ],
+    },
+  };
+
+  function fxState(name) {
+    return (synth && synth.settings && synth.settings[name]) || { active: false };
+  }
+
+  function renderFxButtons() {
+    if (el.fxReverb) el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
+    if (el.fxChorus) el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
+  }
+
+  function bindFxButton(btn, name) {
+    if (!btn) return;
+    let timer = null;
+    btn.addEventListener("click", () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const next = !fxState(name).active;
+        send({ type: "set", name: `synth.${name}.active`, value: next ? "1" : "0" });
+      }, 230);
+    });
+    btn.addEventListener("dblclick", () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      openFxDialog(name);
+    });
+  }
+
+  function fmtVal(v, step) {
+    return Number(v).toFixed(step >= 1 ? 0 : 2);
+  }
+
+  function openFxDialog(name) {
+    if (!el.fxDialog) return;
+    const def = FX_DEFS[name];
+    fxDialogFor = name;
+    el.fxDialogTitle.textContent = def.title;
+    el.fxDialogBody.textContent = "";
+    const cur = fxState(name);
+    for (const p of def.params) {
+      const row = document.createElement("label");
+      row.className = "fx-param";
+      const label = document.createElement("span");
+      label.textContent = p.label;
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = String(p.min);
+      input.max = String(p.max);
+      input.step = String(p.step);
+      input.dataset.key = p.key;
+      let val = typeof cur[p.key] === "number" ? cur[p.key] : p.min;
+      if (val < p.min) val = p.min;
+      if (val > p.max) val = p.max;
+      input.value = String(val);
+      const out = document.createElement("output");
+      out.textContent = fmtVal(val, p.step);
+      input.addEventListener("input", () => {
+        out.textContent = fmtVal(input.value, p.step);
+        clearTimeout(input._timer);
+        input._timer = setTimeout(() => {
+          send({ type: "set", name: p.setting, value: String(Number(input.value)) });
+        }, 120);
+      });
+      row.append(label, input, out);
+      el.fxDialogBody.append(row);
+    }
+    el.fxDialog.showModal();
+  }
+
+  function renderFxDialog() {
+    if (!fxDialogFor || !el.fxDialog || !el.fxDialog.open) return;
+    const def = FX_DEFS[fxDialogFor];
+    const cur = fxState(fxDialogFor);
+    for (const p of def.params) {
+      const input = el.fxDialogBody.querySelector(`input[data-key="${p.key}"]`);
+      if (!input || input === document.activeElement) continue;
+      const val = typeof cur[p.key] === "number" ? cur[p.key] : p.min;
+      input.value = String(val);
+      const out = input.parentElement.querySelector("output");
+      if (out) out.textContent = fmtVal(val, p.step);
+    }
   }
 
   function renderFonts() {
-    if (!el.fonts) return;
     el.fonts.textContent = "";
     const fonts = synth.fonts || [];
     if (!fonts.length) {
@@ -260,19 +310,88 @@
     }
   }
 
-  if (el.search) {
-    el.search.addEventListener("input", () => {
-      search = el.search.value.trim().toLowerCase();
-      renderPresets();
-    });
+  // ---- on-screen keyboard: 8 octaves (C1..B8, MIDI 24..119) ----
+  const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const PIANO_LOW = 24;
+  const PIANO_HIGH = 119;
+  const activeNotes = new Map();
+
+  function isBlackKey(m) {
+    return NOTE_NAMES[m % 12].includes("#");
+  }
+
+  function buildPiano() {
+    if (!el.piano) return;
+    el.piano.textContent = "";
+    const whites = [];
+    for (let m = PIANO_LOW; m <= PIANO_HIGH; m++) {
+      if (!isBlackKey(m)) whites.push(m);
+    }
+    const whiteW = 100 / whites.length;
+
+    for (const m of whites) {
+      const key = document.createElement("div");
+      key.className = "key white";
+      key.dataset.midi = String(m);
+      if (m % 12 === 0) {
+        const label = document.createElement("span");
+        label.className = "key-label";
+        label.textContent = "C" + (Math.floor(m / 12) - 1);
+        key.append(label);
+      }
+      key.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        playKey(m);
+      });
+      el.piano.append(key);
+    }
+
+    for (let m = PIANO_LOW; m <= PIANO_HIGH; m++) {
+      if (!isBlackKey(m)) continue;
+      const prevWhiteIdx = whites.indexOf(m - 1);
+      if (prevWhiteIdx < 0) continue;
+      const key = document.createElement("div");
+      key.className = "key black";
+      key.dataset.midi = String(m);
+      const w = whiteW * 0.62;
+      key.style.width = w + "%";
+      key.style.left = (prevWhiteIdx + 1) * whiteW - w / 2 + "%";
+      key.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        playKey(m);
+      });
+      el.piano.append(key);
+    }
+  }
+
+  function playKey(m) {
+    send({ type: "note", chan: selectedChan, key: m, vel: 100, on: true });
+    setTimeout(() => send({ type: "note", chan: selectedChan, key: m, vel: 0, on: false }), 350);
+  }
+
+  function setKeyLit(m, on) {
+    if (!el.piano) return;
+    const count = activeNotes.get(m) || 0;
+    const next = Math.max(0, count + (on ? 1 : -1));
+    if (next === 0) activeNotes.delete(m);
+    else activeNotes.set(m, next);
+    const keyEl = el.piano.querySelector(`.key[data-midi="${m}"]`);
+    if (keyEl) keyEl.classList.toggle("active", next > 0);
+  }
+
+  function clearPiano() {
+    activeNotes.clear();
+    if (el.piano) {
+      for (const k of el.piano.querySelectorAll(".key.active")) k.classList.remove("active");
+    }
   }
 
   if (el.channelSelect) {
     el.channelSelect.addEventListener("change", () => {
-      selectedChan = Number(el.channelSelect.value);
-      renderChannels();
-      renderPresets();
-      renderCombos();
+      selectedChan = Number(el.channelSelect.value) || 0;
+      localStorage.setItem(CHAN_KEY, String(selectedChan));
+      renderChannelSelect();
+      renderPresetSelect();
     });
   }
 
@@ -296,17 +415,8 @@
     });
   }
 
-  if (el.reverb) {
-    el.reverb.addEventListener("change", () => {
-      send({ type: "set", name: "synth.reverb.active", value: el.reverb.checked ? "1" : "0" });
-    });
-  }
-
-  if (el.chorus) {
-    el.chorus.addEventListener("change", () => {
-      send({ type: "set", name: "synth.chorus.active", value: el.chorus.checked ? "1" : "0" });
-    });
-  }
+  bindFxButton(el.fxReverb, "reverb");
+  bindFxButton(el.fxChorus, "chorus");
 
   if (el.loadFont && el.fontPath) {
     el.loadFont.addEventListener("click", () => {
@@ -324,8 +434,12 @@
     });
   }
 
-  if (el.reset) el.reset.addEventListener("click", () => send({ type: "reset" }));
+  if (el.reset) el.reset.addEventListener("click", () => {
+    send({ type: "reset" });
+    clearPiano();
+  });
   if (el.refresh) el.refresh.addEventListener("click", () => send({ type: "refresh" }));
 
+  buildPiano();
   connect();
 })();
