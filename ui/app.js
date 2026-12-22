@@ -437,7 +437,7 @@
       info.className = "fx-lib-info";
       const nm = document.createElement("div");
       nm.className = "fx-lib-name";
-      nm.textContent = FX_NAMES[name];
+      nm.textContent = (PEDAL_DEFS[name] && PEDAL_DEFS[name].label) || FX_NAMES[name];
       const src = document.createElement("div");
       src.className = "fx-lib-src";
       src.textContent = FX_SOURCE[name];
