@@ -24,7 +24,7 @@
     </label>
   </div>
 
-  <main class="two-col">
+  <main class="three-col">
     <section class="panel channels">
       <h2>Каналы</h2>
       <p class="hint">Клик — выбрать канал, на который назначается инструмент.</p>
@@ -37,6 +37,29 @@
       <div id="presets" class="preset-list"></div>
       <div id="error" class="error" hidden></div>
     </section>
+
+    <aside class="rail">
+      <section class="panel volume-panel">
+        <h2>Громкость</h2>
+        <div class="vslider">
+          <input id="gain" type="range" min="0" max="1.5" step="0.01" value="0.5"
+                 aria-label="Громкость" />
+        </div>
+        <output id="gainValue" class="vslider-value">0.50</output>
+      </section>
+
+      <section class="panel effects-panel">
+        <h2>Эффекты</h2>
+        <label class="check-row">
+          <input id="reverb" type="checkbox" />
+          <span>Реверберация</span>
+        </label>
+        <label class="check-row">
+          <input id="chorus" type="checkbox" />
+          <span>Хорус</span>
+        </label>
+      </section>
+    </aside>
   </main>
 
   <script src="app.js"></script>
