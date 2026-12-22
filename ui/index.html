@@ -9,6 +9,10 @@
 <body>
   <header>
     <h1>raspberry-audio</h1>
+    <div id="currentPreset" class="current-preset" aria-live="polite">
+      <span class="dot"></span>
+      <span id="currentPresetText">—</span>
+    </div>
     <div id="status" class="status off">нет соединения</div>
   </header>
 
@@ -21,10 +25,6 @@
 
     <section class="panel presets">
       <h2>Банк звуков</h2>
-      <div id="currentPreset" class="current-preset" aria-live="polite">
-        <span class="dot"></span>
-        <span id="currentPresetText">—</span>
-      </div>
       <input id="search" type="search" placeholder="Поиск инструмента…" autocomplete="off" />
       <div id="presets" class="preset-list"></div>
     </section>

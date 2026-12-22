@@ -23,16 +23,18 @@ body {
 header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 16px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
+header h1 { flex: none; }
+
 h1 { font-size: 18px; margin: 0; font-weight: 600; }
 h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 
-.status { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+.status { font-size: 13px; padding: 3px 10px; border-radius: 999px; flex: none; margin-left: auto; }
 .status.on { background: #1d3b2a; color: #7ee2a8; }
 .status.off { background: #3a1f24; color: var(--danger); }
 
@@ -94,13 +96,17 @@ input[type="search"]:focus { border-color: var(--accent); }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  margin-bottom: 10px;
-  border-radius: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
   background: #17304a;
   border: 1px solid var(--accent-2);
   font-size: 13px;
   font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .current-preset .dot {
