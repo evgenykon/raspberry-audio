@@ -556,7 +556,10 @@
         return;
       }
       const next = !fxState(name).active;
-      const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
+      const settingName =
+        name === "delay" ? "delay.active"
+        : name === "reverb" || name === "chorus" ? `synth.${name}.active`
+        : `${name}.active`;
       send({ type: "set", name: settingName, value: next ? "1" : "0" });
     });
     return btn;
@@ -648,7 +651,10 @@
       }
       const next = !fxState(name).active;
       // delay lives in the audio bridge (delay.*), reverb/chorus are FluidSynth settings
-      const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
+      const settingName =
+        name === "delay" ? "delay.active"
+        : name === "reverb" || name === "chorus" ? `synth.${name}.active`
+        : `${name}.active`;
       send({ type: "set", name: settingName, value: next ? "1" : "0" });
     });
   }
