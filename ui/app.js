@@ -56,7 +56,6 @@
   let selectedChan = Math.max(0, Number(localStorage.getItem(CHAN_KEY) || "0") || 0);
   let gainDragging = false;
   let fxDialogFor = null;
-  const fxPending = {};
 
   function setStatus(text, ok) {
     if (!el.status) return;
@@ -287,57 +286,23 @@
   }
 
   function renderFxButtons() {
-    const clearBusy = (btn, name) => {
-      if (fxPending[name] !== undefined && fxState(name).active === fxPending[name]) {
-        delete fxPending[name];
-        btn.classList.remove("busy");
-      }
-    };
-    if (el.fxReverb) {
-      el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
-      clearBusy(el.fxReverb, "reverb");
-    }
-    if (el.fxChorus) {
-      el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
-      clearBusy(el.fxChorus, "chorus");
-    }
-    if (el.fxDelay) {
-      el.fxDelay.classList.toggle("active", !!fxState("delay").active);
-      clearBusy(el.fxDelay, "delay");
-    }
+    if (el.fxReverb) el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
+    if (el.fxChorus) el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
+    if (el.fxDelay) el.fxDelay.classList.toggle("active", !!fxState("delay").active);
   }
 
   function bindFxButton(btn, name) {
     if (!btn) return;
-    let timer = null;
-    // показываем обводку сразу по нажатию, не дожидаясь детекта двойного клика
-    btn.addEventListener("pointerdown", () => btn.classList.add("busy"));
-    btn.addEventListener("click", () => {
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        const next = !fxState(name).active;
-        fxPending[name] = next;
-        btn.classList.add("busy");
-        // fallback: never leave the spinner stuck
-        setTimeout(() => {
-          if (fxPending[name] !== undefined) {
-            delete fxPending[name];
-            btn.classList.remove("busy");
-          }
-        }, 4000);
-        // delay lives in the audio bridge (delay.*), reverb/chorus are FluidSynth settings
-        const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
-        send({ type: "set", name: settingName, value: next ? "1" : "0" });
-      }, 230);
-    });
-    btn.addEventListener("dblclick", () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
+    btn.addEventListener("click", (ev) => {
+      // кнопка-переключатель на педали открывает настройки
+      if (ev.target && ev.target.closest && ev.target.closest(".pedal-switch")) {
+        openFxDialog(name);
+        return;
       }
-      btn.classList.remove("busy");
-      openFxDialog(name);
+      const next = !fxState(name).active;
+      // delay lives in the audio bridge (delay.*), reverb/chorus are FluidSynth settings
+      const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
+      send({ type: "set", name: settingName, value: next ? "1" : "0" });
     });
   }
 
