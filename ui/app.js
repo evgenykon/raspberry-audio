@@ -39,6 +39,10 @@
     loopTrack: $("loopTrack"),
     loopCanvas: $("loopCanvas"),
     loopHead: $("loopHead"),
+    loopMetro: $("loopMetro"),
+    loopBpm: $("loopBpm"),
+    loopBpmDown: $("loopBpmDown"),
+    loopBpmUp: $("loopBpmUp"),
     sigReset: $("sigReset"),
     sigAllNotesOff: $("sigAllNotesOff"),
     sigAllSoundOff: $("sigAllSoundOff"),
@@ -128,6 +132,8 @@
         applyParamMessage(msg.setting, msg.value);
       } else if (msg.type === "loop_pos") {
         moveLoopHead(msg.pos, msg.len);
+      } else if (msg.type === "beat") {
+        flashMetro();
       } else if (msg.type === "cc") {
         showMidiSignal(`CC ${msg.ctrl}: ${msg.value}`);
       } else if (msg.type === "error") {
@@ -944,6 +950,24 @@
     btnBind(el.loopPlay, "play", "Лупер: играть/стоп", "loop:play");
     btnBind(el.loopStop, "stop", "Лупер: стоп", "loop:stop");
     btnBind(el.loopClear, "clear", "Лупер: очистить", "loop:clear");
+    if (el.loopMetro) {
+      btnBind(el.loopMetro, "metronome", "Метроном вкл/выкл", "loop:metronome");
+    }
+    if (el.loopBpmDown) btnBind(el.loopBpmDown, "bpm_down", "Темп −5", "loop:bpm_down");
+    if (el.loopBpmUp) btnBind(el.loopBpmUp, "bpm_up", "Темп +5", "loop:bpm_up");
+    if (el.loopBpm) {
+      el.loopBpm.addEventListener("change", () => {
+        const v = Number(el.loopBpm.value);
+        if (Number.isFinite(v)) loopCmd("bpm", Math.max(30, Math.min(300, Math.round(v))));
+      });
+    }
+  }
+
+  function flashMetro() {
+    if (!el.loopMetro) return;
+    el.loopMetro.classList.add("flash");
+    clearTimeout(el.loopMetro._fl);
+    el.loopMetro._fl = setTimeout(() => el.loopMetro.classList.remove("flash"), 90);
   }
 
   function moveLoopHead(pos, len) {
@@ -1022,6 +1046,15 @@
     }
     if (el.loopStop) el.loopStop.classList.toggle("bound", !!binds["loop:stop"]);
     if (el.loopClear) el.loopClear.classList.toggle("bound", !!binds["loop:clear"]);
+    if (el.loopMetro) {
+      el.loopMetro.classList.toggle("metro-on", !!l.metronome);
+      el.loopMetro.classList.toggle("bound", !!binds["loop:metronome"]);
+    }
+    if (el.loopBpmDown) el.loopBpmDown.classList.toggle("bound", !!binds["loop:bpm_down"]);
+    if (el.loopBpmUp) el.loopBpmUp.classList.toggle("bound", !!binds["loop:bpm_up"]);
+    if (el.loopBpm && document.activeElement !== el.loopBpm && typeof l.bpm === "number") {
+      el.loopBpm.value = String(Math.round(l.bpm));
+    }
     if (l.mode === "recording") {
       el.loopStatus.textContent = `● запись… ${l.events} событий`;
     } else if (l.mode === "playing") {

@@ -168,6 +168,8 @@ struct LooperView {
     length_ms: u32,
     events: usize,
     chan: u8,
+    bpm: f32,
+    metronome: bool,
     notes: Vec<LoopNote>,
 }
 
@@ -222,7 +224,10 @@ fn valid_target(t: &str) -> bool {
         return matches!(e, "reverb" | "chorus" | "delay") || is_dsp_effect(e);
     }
     if let Some(a) = t.strip_prefix("loop:") {
-        return matches!(a, "record" | "play" | "stop" | "clear");
+        return matches!(
+            a,
+            "record" | "play" | "stop" | "clear" | "metronome" | "bpm_up" | "bpm_down"
+        );
     }
     if let Some(p) = t.strip_prefix("param:") {
         if p == "gain" {
@@ -278,6 +283,10 @@ struct LooperState {
     chan: u8,
     rec_start: Option<Instant>,
     generation: u64,
+    /// темп (BPM) и метроном; при включённом метрономе луп синхронизируется и квантуется
+    bpm: f32,
+    metronome: bool,
+    metro_gen: u64,
 }
 
 impl Default for LooperState {
@@ -289,7 +298,32 @@ impl Default for LooperState {
             chan: 0,
             rec_start: None,
             generation: 0,
+            bpm: 120.0,
+            metronome: false,
+            metro_gen: 0,
         }
+    }
+}
+
+fn quant_step_ms(bpm: f32) -> u32 {
+    (60000.0 / bpm.clamp(30.0, 300.0) / 4.0).max(8.0) as u32 // 16-я нота
+}
+
+fn quantize_ms(t: u32, step: u32) -> u32 {
+    let s = step.max(1) as f32;
+    ((t as f32 / s).round() as u32).saturating_mul(step)
+}
+
+/// Завершение записи: длину петли при включённом метрономе выравниваем по тактам.
+fn finish_loop_length(l: &mut LooperState, raw_ms: u32) {
+    if l.metronome {
+        let bar = (60000.0 / l.bpm.clamp(30.0, 300.0) * 4.0) as u32;
+        let bars = ((raw_ms as f32 / bar as f32).round()).max(1.0) as u32;
+        l.length_ms = bars * bar;
+        let len = l.length_ms;
+        l.events.retain(|e| e.t_ms < len);
+    } else {
+        l.length_ms = raw_ms.max(200);
     }
 }
 
@@ -517,6 +551,8 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
             length_ms: l.length_ms,
             events: l.events.len(),
             chan: l.chan,
+            bpm: l.bpm,
+            metronome: l.metronome,
             notes,
         };
     }
@@ -706,7 +742,15 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             // MIDI-лупер: {"type":"looper","cmd":"record|stop|play|clear|chan","value":0..15}
             let cmd = msg.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
             match cmd {
-                "record" | "stop" | "play" | "clear" => looper_action(app, cmd).await,
+                "record" | "stop" | "play" | "clear" | "metronome" | "bpm_up" | "bpm_down" => {
+                    looper_action(app, cmd).await
+                }
+                "bpm" => {
+                    let b = msg.get("value").and_then(|v| v.as_f64()).unwrap_or(120.0) as f32;
+                    let mut l = app.looper.lock().unwrap();
+                    l.bpm = b.clamp(30.0, 300.0);
+                    l.metro_gen += 1;
+                }
                 "chan" => {
                     let ch = msg
                         .get("value")
@@ -1016,11 +1060,12 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
             let (play_gen, playing) = {
                 let mut l = app.looper.lock().unwrap();
                 if l.mode == LoopMode::Recording {
-                    l.length_ms = l
+                    let raw = l
                         .rec_start
                         .map(|s| s.elapsed().as_millis() as u32)
                         .unwrap_or(1000)
                         .max(200);
+                    finish_loop_length(&mut l, raw);
                     l.rec_start = None;
                     l.mode = if l.events.is_empty() {
                         LoopMode::Idle
@@ -1046,15 +1091,27 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
         "stop" => {
             let mut l = app.looper.lock().unwrap();
             if l.mode == LoopMode::Recording {
-                l.length_ms = l
+                let raw = l
                     .rec_start
                     .map(|s| s.elapsed().as_millis() as u32)
                     .unwrap_or(1000)
                     .max(200);
+                finish_loop_length(&mut l, raw);
                 l.rec_start = None;
             }
             l.mode = LoopMode::Idle;
             l.generation += 1;
+        }
+        "metronome" => {
+            let mut l = app.looper.lock().unwrap();
+            l.metronome = !l.metronome;
+            l.metro_gen += 1;
+        }
+        "bpm_up" | "bpm_down" => {
+            let mut l = app.looper.lock().unwrap();
+            let d = if cmd == "bpm_up" { 5.0 } else { -5.0 };
+            l.bpm = (l.bpm + d).clamp(30.0, 300.0);
+            l.metro_gen += 1;
         }
         "play" => {
             // toggle: если играет — стоп, иначе запуск петли
@@ -1095,13 +1152,56 @@ fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
     let mut l = app.looper.lock().unwrap();
     if l.mode == LoopMode::Recording {
         if let Some(start) = l.rec_start {
-            let t_ms = start.elapsed().as_millis() as u32;
+            let mut t_ms = start.elapsed().as_millis() as u32;
+            if l.metronome {
+                t_ms = quantize_ms(t_ms, quant_step_ms(l.bpm));
+            }
             l.events.push(LoopEvent {
                 t_ms,
                 on,
                 key,
                 vel,
             });
+        }
+    }
+}
+
+/// Метроном: клики на канале ударных (chan 9 = MIDI Ch 10), акцент на 1-й доле такта.
+async fn metronome_loop(app: Arc<App>) {
+    let mut next_beat: Option<Instant> = None;
+    let mut beat_no: u32 = 0;
+    let mut seen_gen: u64 = 0;
+    loop {
+        let (on, bpm, gen) = {
+            let l = app.looper.lock().unwrap();
+            (l.metronome, l.bpm, l.metro_gen)
+        };
+        if gen != seen_gen {
+            seen_gen = gen;
+            next_beat = None;
+            beat_no = 0;
+        }
+        if !on {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            continue;
+        }
+        let period = Duration::from_millis((60000.0 / bpm.clamp(30.0, 300.0)) as u64);
+        let now = Instant::now();
+        let nb = next_beat.unwrap_or(now);
+        if now >= nb {
+            let vel = if beat_no % 4 == 0 { 115 } else { 70 };
+            fluid_send(&app.fluid_addr, &format!("noteon 9 37 {vel}")).await;
+            let a = app.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                fluid_send(&a.fluid_addr, "noteoff 9 37").await;
+            });
+            let _ = app.tx.send(json!({ "type": "beat", "beat": beat_no }).to_string());
+            beat_no += 1;
+            next_beat = Some(nb + period);
+        } else {
+            let wait = (nb - now).min(Duration::from_millis(15));
+            tokio::time::sleep(wait).await;
         }
     }
 }
@@ -1621,6 +1721,7 @@ async fn main() {
     });
 
     tokio::spawn(monitor_loop(app.clone()));
+    tokio::spawn(metronome_loop(app.clone()));
     if std::env::var("AUDIO_BRIDGE").unwrap_or_else(|_| "0".to_string()) != "0" {
         tokio::spawn(audio_bridge_loop(app.clone()));
     }

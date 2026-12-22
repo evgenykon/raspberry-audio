@@ -41,7 +41,15 @@
       <section class="panel acc-panel looper-panel collapsed" data-acc="looper">
         <div class="fx-head acc-head">
           <h2>Лупер</h2>
-          <span id="loopStatus" class="looper-status">—</span>
+          <div class="looper-tools">
+            <span id="loopStatus" class="looper-status">—</span>
+            <button type="button" id="loopMetro" class="looper-btn" title="Метроном (клик — вкл/выкл, двойной клик — бинд MIDI)">♩</button>
+            <div class="looper-tempo">
+              <button type="button" id="loopBpmDown" class="looper-btn" title="Темп −5 (двойной клик — бинд MIDI)">−</button>
+              <input id="loopBpm" type="number" min="30" max="300" step="1" value="120" title="Темп, BPM" />
+              <button type="button" id="loopBpmUp" class="looper-btn" title="Темп +5 (двойной клик — бинд MIDI)">+</button>
+            </div>
+          </div>
         </div>
         <div class="acc-body">
           <div class="looper-controls">
