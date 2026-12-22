@@ -207,7 +207,9 @@
   }
 
   function setLevel(l, r) {
-    const norm = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+    // сервер шлёт sqrt(peak/32768) — возводим в квадрат, чтобы шкала была
+    // линейной по амплитуде: «краснота» = реальный клиппинг
+    const norm = (v) => Math.max(0, Math.min(1, Number(v) || 0)) ** 2;
     if (el.vuL) el.vuL.style.height = norm(l) * 100 + "%";
     if (el.vuR) el.vuR.style.height = norm(r) * 100 + "%";
   }
