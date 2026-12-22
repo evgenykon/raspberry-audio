@@ -1158,6 +1158,7 @@
   }
 
   renderFxChain();
+  renderPresetSelect();
 
   // MIDI bind rows: master gain and preset next/prev
   const bindRows = [
