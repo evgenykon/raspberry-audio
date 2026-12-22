@@ -662,13 +662,40 @@ async fn monitor_port(app: Arc<App>, port: String) {
                 handle_midi_trigger(&app, "note", key, chan, vel).await;
             }
         } else if let Some((chan, ctrl, value)) = parse_cc_line(&line) {
-            let _ = app.tx.send(
-                json!({ "type": "cc", "chan": chan, "ctrl": ctrl, "value": value }).to_string(),
-            );
-            handle_midi_trigger(&app, "cc", ctrl, chan, value).await;
+            // дедбенд ±1 для ручек (param-CC): дребезг потенциометра не должен
+            // ни показываться в UI, ни менять громкость/параметры
+            if param_cc_allowed(&app, ctrl, value) {
+                let _ = app.tx.send(
+                    json!({ "type": "cc", "chan": chan, "ctrl": ctrl, "value": value })
+                        .to_string(),
+                );
+                handle_midi_trigger(&app, "cc", ctrl, chan, value).await;
+            }
         }
     }
     let _ = child.kill().await;
+}
+
+/// Если контроллер (CC) привязан к `param:*`, пропускаем только изменения
+/// значения не меньше чем на 2 шага — ±1 это дребезг ручки.
+fn param_cc_allowed(app: &App, ctrl: u8, value: u8) -> bool {
+    let target = {
+        let b = app.bindings.lock().unwrap();
+        b.map
+            .iter()
+            .find(|(k, v)| k.starts_with("param:") && v.kind == "cc" && v.num == ctrl)
+            .map(|(k, _)| k.clone())
+    };
+    let Some(target) = target else { return true };
+    let mut last = app.last_param.lock().unwrap();
+    let key = format!("{}:{}", ctrl, target);
+    match last.get(&key) {
+        Some(&prev) if (value as i16 - prev as i16).abs() < 2 => false,
+        _ => {
+            last.insert(key, value);
+            true
+        }
+    }
 }
 
 /// A MIDI event arrived: either store it as the binding being learned,
@@ -712,24 +739,11 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
     };
 
     if let Some(setting) = target.strip_prefix("param:") {
-        // knobs: CC 0..127 mapped onto [min, max]; buttons (note) are ignored
+        // knobs: CC 0..127 mapped onto [min, max]; buttons (note) are ignored.
+        // Дребезг (±1) уже отфильтрован в param_cc_allowed().
         if kind == "cc" {
-            // дедбенд ±1: потенциометры VI49 дребезжат (75↔76) без касания
-            let accept = {
-                let mut last = app.last_param.lock().unwrap();
-                let key = format!("{}:{setting}", num);
-                match last.get(&key) {
-                    Some(&prev) if (value as i16 - prev as i16).abs() < 2 => false,
-                    _ => {
-                        last.insert(key, value);
-                        true
-                    }
-                }
-            };
-            if accept {
-                let v = min + (value as f32 / 127.0) * (max - min);
-                apply_param(app, setting, v).await;
-            }
+            let v = min + (value as f32 / 127.0) * (max - min);
+            apply_param(app, setting, v).await;
         }
     } else if let Some(effect) = target.strip_prefix("fx:") {
         if kind == "cc" {
