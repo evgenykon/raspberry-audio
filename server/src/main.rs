@@ -224,6 +224,14 @@ fn valid_target(t: &str) -> bool {
     matches!(t, "act:preset_next" | "act:preset_prev")
 }
 
+/// Зона клавиатуры: диапазон MIDI-нот, который играет на своём канале (своим инструментом).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Zone {
+    low: u8,
+    high: u8,
+    chan: u8,
+}
+
 struct App {
     fluid_addr: String,
     tx: broadcast::Sender<String>,
@@ -234,6 +242,8 @@ struct App {
     fx: Arc<StdMutex<FxBank>>,
     /// порядок обработки в мосту (имена эффектов + "delay")
     chain: StdMutex<Vec<String>>,
+    /// зоны клавиатуры (пусто = обычная игра на канале 0)
+    zones: StdMutex<Vec<Zone>>,
     /// последнее принятое значение param-CC: "cc:target" -> value (фильтр дребезга ручек)
     last_param: StdMutex<HashMap<String, u8>>,
 }
@@ -453,6 +463,18 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             let chan = msg.get("chan").and_then(|v| v.as_u64()).unwrap_or(0);
             let key = msg.get("key").and_then(|v| v.as_u64()).unwrap_or(60);
             let vel = msg.get("vel").and_then(|v| v.as_u64()).unwrap_or(100);
+            // если заданы зоны — клик по клавише в UI тоже идёт через зону
+            let zone_chan = {
+                let z = app.zones.lock().unwrap();
+                if z.is_empty() {
+                    None
+                } else {
+                    z.iter()
+                        .find(|z| key as u8 >= z.low && key as u8 <= z.high)
+                        .map(|z| z.chan as u64)
+                }
+            };
+            let chan = zone_chan.unwrap_or(chan);
             if msg.get("on").and_then(|v| v.as_bool()).unwrap_or(true) {
                 fluid_cmd(&app.fluid_addr, &format!("noteon {chan} {key} {vel}")).await?;
                 let _ = app.tx.send(
@@ -575,6 +597,40 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             fluid_cmd(&app.fluid_addr, &format!("unload {id}")).await?;
         }
         "refresh" => {}
+        "zones" => {
+            // зоны клавиатуры: {"type":"zones","zones":[{"low":24,"high":47,"chan":1},...]}
+            let arr = msg
+                .get("zones")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut zs = Vec::new();
+            for z in arr {
+                let low = z.get("low").and_then(|v| v.as_u64()).unwrap_or(24).min(127) as u8;
+                let high = z.get("high").and_then(|v| v.as_u64()).unwrap_or(119).min(127) as u8;
+                let chan = z
+                    .get("chan")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1)
+                    .clamp(0, 15) as u8;
+                if low <= high {
+                    zs.push(Zone { low, high, chan });
+                }
+            }
+            let was_empty = {
+                let mut cur = app.zones.lock().unwrap();
+                let e = cur.is_empty();
+                *cur = zs;
+                e
+            };
+            let now_empty = app.zones.lock().unwrap().is_empty();
+            if was_empty && !now_empty {
+                // приглушаем канал 0 (клавиатура шлёт ноты прямо в FluidSynth)
+                fluid_send(&app.fluid_addr, "cc 0 7 0").await;
+            } else if !was_empty && now_empty {
+                fluid_send(&app.fluid_addr, "cc 0 7 100").await;
+            }
+        }
         "fx_preset" => {
             // применить пресет эффектов целиком: {"type":"fx_preset","fx":{...},"delay":{...},
             //   "reverb":bool,"chorus":bool,"chain":[...]}

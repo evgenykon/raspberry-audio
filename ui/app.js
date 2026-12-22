@@ -13,6 +13,9 @@
     // main page
     presetSelect: $("presetSelect"),
     piano: $("piano"),
+    zoneStrip: $("zoneStrip"),
+    zoneEditor: $("zoneEditor"),
+    zoneAddBtn: $("zoneAddBtn"),
     midiSignals: $("midiSignals"),
     gain: $("gain"),
     gainValue: $("gainValue"),
@@ -92,6 +95,7 @@
       showError(null);
       send({ type: "refresh" });
       if (typeof sendChainOrder === "function") sendChainOrder();
+      if (typeof sendZones === "function") sendZones();
     };
 
     ws.onmessage = (event) => {
@@ -147,6 +151,7 @@
     if (el.fonts) renderFonts();
     renderFxDialog();
     renderBindRows();
+    if (el.zoneStrip) renderZones();
   }
 
   function renderBindRows() {
@@ -813,6 +818,193 @@
   if (el.fxPresetSelect) {
     el.fxPresetSelect.addEventListener("change", () => {
       if (el.fxPresetSelect.value) applyFxPreset(el.fxPresetSelect.value);
+    });
+  }
+
+  // ---- группы клавиш (зоны): разноцветные полосы под клавиатурой ----
+  const ZONES_KEY = "audiopi.zones";
+  const ZONE_COLORS = ["#4aa8ff", "#7dffa1", "#ffd166", "#ff8a65", "#c792ea", "#4dd0e1", "#f06292", "#aed581", "#ffb74d", "#9575cd"];
+  let zones = loadZones();
+  let editingZone = null;
+
+  function loadZones() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ZONES_KEY) || "[]");
+      if (Array.isArray(raw)) {
+        return raw
+          .filter((z) => z && typeof z.low === "number" && typeof z.high === "number")
+          .map((z) => ({ low: z.low, high: z.high, chan: typeof z.chan === "number" ? z.chan : 1 }));
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    return [];
+  }
+
+  function sendZones() {
+    send({ type: "zones", zones: zones.map((z) => ({ low: z.low, high: z.high, chan: z.chan })) });
+  }
+
+  function saveZones() {
+    localStorage.setItem(ZONES_KEY, JSON.stringify(zones));
+    sendZones();
+  }
+
+  function zoneColor(i) {
+    return ZONE_COLORS[i % ZONE_COLORS.length];
+  }
+
+  function zonePresetName(z) {
+    const ch = ((synth && synth.channels) || []).find((c) => c.chan === z.chan);
+    return ch ? ch.preset : "Ch " + (z.chan + 1);
+  }
+
+  function renderZones() {
+    const strip = el.zoneStrip;
+    if (strip) {
+      strip.textContent = "";
+      if (!zones.length) {
+        strip.hidden = true;
+      } else {
+        strip.hidden = false;
+        zones.forEach((z, i) => {
+          const bar = document.createElement("div");
+          bar.className = "zone-bar" + (editingZone === i ? " editing" : "");
+          bar.style.left = ((z.low - 24) / 96) * 100 + "%";
+          bar.style.width = ((z.high - z.low + 1) / 96) * 100 + "%";
+          bar.style.background = zoneColor(i);
+          bar.textContent = zonePresetName(z);
+          bar.title = `${noteName(z.low)}–${noteName(z.high)} · Ch ${z.chan + 1}`;
+          bar.addEventListener("click", () => {
+            editingZone = i;
+            renderZones();
+          });
+          strip.append(bar);
+        });
+      }
+    }
+    const ed = el.zoneEditor;
+    if (!ed) return;
+    ed.textContent = "";
+    if (editingZone === null || !zones[editingZone]) {
+      const hint = document.createElement("p");
+      hint.className = "hint";
+      hint.textContent = zones.length
+        ? "Клик по полосе — редактировать группу; ＋ — добавить."
+        : "Групп нет: вся клавиатура играет инструментом из тулбара (Ch 1). Нажми ＋, чтобы добавить.";
+      ed.append(hint);
+      return;
+    }
+    const z = zones[editingZone];
+    const row = document.createElement("div");
+    row.className = "zone-row";
+
+    const dot = document.createElement("span");
+    dot.className = "zone-dot";
+    dot.style.background = zoneColor(editingZone);
+
+    const mkNoteSelect = (val, onChange) => {
+      const s = document.createElement("select");
+      for (let m = 24; m <= 119; m++) {
+        const o = document.createElement("option");
+        o.value = String(m);
+        o.textContent = noteName(m);
+        s.append(o);
+      }
+      s.value = String(val);
+      s.addEventListener("change", () => onChange(Number(s.value)));
+      return s;
+    };
+    const lowSel = mkNoteSelect(z.low, (v) => {
+      z.low = Math.min(v, z.high);
+      saveZones();
+      renderZones();
+    });
+    const highSel = mkNoteSelect(z.high, (v) => {
+      z.high = Math.max(v, z.low);
+      saveZones();
+      renderZones();
+    });
+
+    const psel = document.createElement("select");
+    psel.className = "zone-preset";
+    const presets = (synth && synth.presets) || [];
+    const banks = new Map();
+    for (const p of presets) {
+      if (!banks.has(p.bank)) banks.set(p.bank, []);
+      banks.get(p.bank).push(p);
+    }
+    for (const bank of [...banks.keys()].sort((a, b) => a - b)) {
+      const g = document.createElement("optgroup");
+      g.label = bank === 0 ? "Банк 0 — мелодические" : bank === 128 ? "Банк 128 — ударные" : "Банк " + bank;
+      for (const p of banks.get(bank)) {
+        const o = document.createElement("option");
+        o.value = `${p.font}:${p.bank}:${p.prog}`;
+        o.textContent = `${String(p.prog).padStart(3, "0")} — ${p.name}`;
+        g.append(o);
+      }
+      psel.append(g);
+    }
+    const match = presets.find((p) => p.name === zonePresetName(z));
+    if (match) psel.value = `${match.font}:${match.bank}:${match.prog}`;
+    psel.addEventListener("change", () => {
+      const [font, bank, prog] = psel.value.split(":").map(Number);
+      send({ type: "select", chan: z.chan, font, bank, prog });
+    });
+
+    const csel = document.createElement("select");
+    for (let c = 1; c <= 15; c++) {
+      const o = document.createElement("option");
+      o.value = String(c);
+      o.textContent = "Ch " + (c + 1);
+      csel.append(o);
+    }
+    csel.value = String(z.chan);
+    csel.addEventListener("change", () => {
+      z.chan = Number(csel.value);
+      saveZones();
+      renderZones();
+    });
+
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "gear-btn fx-remove-btn";
+    rm.textContent = "✕";
+    rm.title = "Удалить группу";
+    rm.addEventListener("click", () => {
+      zones.splice(editingZone, 1);
+      editingZone = null;
+      saveZones();
+      renderZones();
+    });
+
+    const l1 = document.createElement("span");
+    l1.className = "zone-lbl";
+    l1.textContent = "от";
+    const l2 = document.createElement("span");
+    l2.className = "zone-lbl";
+    l2.textContent = "до";
+    row.append(dot, l1, lowSel, l2, highSel, psel, csel, rm);
+    ed.append(row);
+  }
+
+  if (el.zoneAddBtn) {
+    el.zoneAddBtn.addEventListener("click", () => {
+      let low = 24;
+      let high = 47;
+      let chan = 1;
+      if (zones.length) {
+        const maxHigh = Math.max(...zones.map((z) => z.high));
+        low = Math.min(maxHigh + 1, 119);
+        high = Math.min(low + 23, 119);
+        const used = new Set(zones.map((z) => z.chan));
+        chan = 1;
+        while (used.has(chan) && chan < 15) chan++;
+      }
+      zones.push({ low, high, chan });
+      editingZone = zones.length - 1;
+      saveZones();
+      renderZones();
     });
   }
 
