@@ -103,6 +103,7 @@
         render();
       } else if (msg.type === "note") {
         setKeyLit(msg.key, !!msg.on);
+        if (msg.on) showMidiSignal(noteName(msg.key));
       } else if (msg.type === "level") {
         setLevel(msg.l, msg.r);
       } else if (msg.type === "param") {
@@ -215,7 +216,7 @@
     if (el.vuR) el.vuR.style.height = norm(r) * 100 + "%";
   }
 
-  // small text badges above the keyboard: every received CC signal, right-aligned
+  // small text badges above the keyboard: every received note and CC signal, right-aligned
   function showMidiSignal(text) {
     if (!el.midiSignals) return;
     const badge = document.createElement("span");
@@ -514,6 +515,10 @@
 
   function isBlackKey(m) {
     return NOTE_NAMES[m % 12].includes("#");
+  }
+
+  function noteName(m) {
+    return NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
   }
 
   function buildPiano() {
