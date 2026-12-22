@@ -926,6 +926,13 @@
             editingZone = i;
             renderZones();
           });
+          bar.addEventListener("dblclick", (ev) => {
+            ev.preventDefault();
+            zones.splice(i, 1);
+            editingZone = null;
+            saveZones();
+            renderZones();
+          });
           strip.append(bar);
         });
       }
