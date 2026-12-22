@@ -1306,6 +1306,7 @@ async fn main() {
             v.push("delay".to_string());
             v
         }),
+        zones: StdMutex::new(Vec::new()),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
