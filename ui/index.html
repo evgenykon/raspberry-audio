@@ -31,7 +31,14 @@
       </section>
 
       <section class="panel effects-panel">
-        <h2>Эффекты</h2>
+        <div class="fx-head">
+          <h2>Эффекты</h2>
+          <div class="fx-presets">
+            <select id="fxPresetSelect" title="Пресеты эффектов"></select>
+            <button type="button" id="fxPresetSave" class="gear-btn" title="Сохранить текущую цепь и настройки как пресет">＋</button>
+            <button type="button" id="fxPresetDelete" class="gear-btn" title="Удалить выбранный пресет">✕</button>
+          </div>
+        </div>
         <div class="fx-chain" id="fxChain"></div>
       </section>
     </div>

@@ -575,6 +575,60 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             fluid_cmd(&app.fluid_addr, &format!("unload {id}")).await?;
         }
         "refresh" => {}
+        "fx_preset" => {
+            // применить пресет эффектов целиком: {"type":"fx_preset","fx":{...},"delay":{...},
+            //   "reverb":bool,"chorus":bool,"chain":[...]}
+            if let Some(fxobj) = msg.get("fx").and_then(|v| v.as_object()) {
+                let mut bank = app.fx.lock().unwrap();
+                for (name, val) in fxobj {
+                    if !is_dsp_effect(name) {
+                        continue;
+                    }
+                    if let Some(fx) = bank.get_mut(name) {
+                        if let Some(act) = val.get("active").and_then(|v| v.as_bool()) {
+                            fx.active = act;
+                        }
+                        if let Some(obj) = val.as_object() {
+                            for (k, pv) in obj {
+                                if k == "active" {
+                                    continue;
+                                }
+                                if let Some(f) = pv.as_f64() {
+                                    fx.params.insert(k.clone(), f as f32);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(dobj) = msg.get("delay").and_then(|v| v.as_object()) {
+                for (k, pv) in dobj {
+                    if let Some(f) = pv.as_f64() {
+                        app.delay.set(k, f as f32);
+                    }
+                }
+            }
+            for eff in ["reverb", "chorus"] {
+                if let Some(on) = msg.get(eff).and_then(|v| v.as_bool()) {
+                    fluid_send(
+                        &app.fluid_addr,
+                        &format!("set synth.{eff}.active {}", if on { 1 } else { 0 }),
+                    )
+                    .await;
+                }
+            }
+            if let Some(arr) = msg.get("chain").and_then(|v| v.as_array()) {
+                let order: Vec<String> = arr
+                    .iter()
+                    .filter_map(|x| x.as_str())
+                    .filter(|s| *s == "delay" || is_dsp_effect(s))
+                    .map(|s| s.to_string())
+                    .collect();
+                if !order.is_empty() {
+                    *app.chain.lock().unwrap() = order;
+                }
+            }
+        }
         "chain" => {
             // порядок эффектов в мосту: {"type":"chain","order":["overdrive","delay",...]}
             let arr = msg

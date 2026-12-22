@@ -231,6 +231,31 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   row-gap: 10px;
 }
 
+.fx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.fx-head h2 { margin: 0; }
+
+.fx-presets { display: flex; align-items: center; gap: 6px; }
+
+.fx-presets select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  max-width: 180px;
+}
+
+.fx-presets select:focus { border-color: var(--accent); }
+
 .fx-jack {
   font-size: 10px;
   letter-spacing: 0.08em;

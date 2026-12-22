@@ -19,6 +19,9 @@
     vuL: $("vuL"),
     vuR: $("vuR"),
     fxChain: $("fxChain"),
+    fxPresetSelect: $("fxPresetSelect"),
+    fxPresetSave: $("fxPresetSave"),
+    fxPresetDelete: $("fxPresetDelete"),
     fxLibrary: $("fxLibrary"),
     fxLibraryBody: $("fxLibraryBody"),
     fxDialog: $("fxDialog"),
@@ -682,6 +685,113 @@
     renderFxChain();
     const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
     send({ type: "set", name: settingName, value: "0" });
+  }
+
+  // ---- пресеты эффектов (localStorage + применение на сервере одним сообщением) ----
+  const PRESETS_KEY = "audiopi.fxpresets";
+  let fxPresets = loadFxPresets();
+
+  function loadFxPresets() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PRESETS_KEY) || "[]");
+      if (Array.isArray(raw)) return raw.filter((p) => p && typeof p.name === "string");
+    } catch (e) {
+      /* ignore */
+    }
+    return [];
+  }
+
+  function saveFxPresets() {
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(fxPresets));
+  }
+
+  function renderPresetSelect() {
+    const sel = el.fxPresetSelect;
+    if (!sel) return;
+    const cur = sel.value;
+    sel.textContent = "";
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "— пресет —";
+    sel.append(none);
+    for (const p of fxPresets) {
+      const o = document.createElement("option");
+      o.value = p.name;
+      o.textContent = p.name;
+      sel.append(o);
+    }
+    sel.value = fxPresets.some((p) => p.name === cur) ? cur : "";
+  }
+
+  function snapshotFxPreset() {
+    const fx = {};
+    for (const name of FX_ORDER) {
+      const st = (synth && synth.settings && synth.settings[name]) || null;
+      if (!st) continue;
+      const copy = { active: !!st.active };
+      for (const k of Object.keys(st)) {
+        if (k !== "active" && typeof st[k] === "number") copy[k] = st[k];
+      }
+      fx[name] = copy;
+    }
+    return {
+      chain: fxChain.slice(),
+      fx,
+      reverb: !!(synth && synth.settings && synth.settings.reverb && synth.settings.reverb.active),
+      chorus: !!(synth && synth.settings && synth.settings.chorus && synth.settings.chorus.active),
+    };
+  }
+
+  function saveFxPreset() {
+    if (!synth) return;
+    const defName = "Пресет " + (fxPresets.length + 1);
+    const name = window.prompt("Название пресета эффектов:", defName);
+    if (!name) return;
+    const snap = snapshotFxPreset();
+    const preset = Object.assign({ name: name.trim() || defName }, snap);
+    const idx = fxPresets.findIndex((p) => p.name === preset.name);
+    if (idx >= 0) fxPresets[idx] = preset;
+    else fxPresets.push(preset);
+    saveFxPresets();
+    renderPresetSelect();
+    if (el.fxPresetSelect) el.fxPresetSelect.value = preset.name;
+  }
+
+  function applyFxPreset(name) {
+    const p = fxPresets.find((x) => x.name === name);
+    if (!p) return;
+    fxChain = (p.chain || ["reverb", "chorus", "delay"]).filter((n) => FX_ORDER.includes(n));
+    saveChain();
+    renderFxChain();
+    const fx = {};
+    for (const [k, v] of Object.entries(p.fx || {})) {
+      if (k === "reverb" || k === "chorus" || k === "delay") continue;
+      fx[k] = v;
+    }
+    send({
+      type: "fx_preset",
+      fx,
+      delay: (p.fx && p.fx.delay) || undefined,
+      reverb: !!p.reverb,
+      chorus: !!p.chorus,
+      chain: fxChain.filter((n) => n !== "reverb" && n !== "chorus"),
+    });
+  }
+
+  if (el.fxPresetSave) el.fxPresetSave.addEventListener("click", saveFxPreset);
+  if (el.fxPresetDelete) {
+    el.fxPresetDelete.addEventListener("click", () => {
+      const name = el.fxPresetSelect ? el.fxPresetSelect.value : "";
+      if (!name) return;
+      fxPresets = fxPresets.filter((p) => p.name !== name);
+      saveFxPresets();
+      renderPresetSelect();
+    });
+  }
+  if (el.fxPresetSelect) {
+    el.fxPresetSelect.addEventListener("change", () => {
+      if (el.fxPresetSelect.value) applyFxPreset(el.fxPresetSelect.value);
+    });
   }
 
   function bindFxButton(btn, name) {
