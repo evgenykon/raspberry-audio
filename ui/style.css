@@ -783,9 +783,11 @@ output { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 38px; t
 
 .zone-editor {
   margin-top: 0;
+  margin-left: auto;
   padding-left: 6px;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
