@@ -367,6 +367,41 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
+.loop-tracks { position: relative; margin-top: 10px; }
+
+.loop-lane {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.loop-lane-label {
+  flex: none;
+  width: 28px;
+  text-align: right;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.loop-lane.current .loop-lane-label { color: var(--accent); font-weight: 600; }
+
+.loop-lane-canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  display: block;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #0d1014;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.loop-lane.muted .loop-lane-canvas { opacity: 0.4; }
+
+.looper-btn.mute-on { color: #ff6b6b; border-color: #ff6b6b; box-shadow: 0 0 10px rgba(255, 107, 107, 0.4); }
+
 .loop-track canvas { width: 100%; height: 100%; display: block; }
 
 .loop-head {

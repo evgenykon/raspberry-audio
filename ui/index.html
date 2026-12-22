@@ -56,11 +56,14 @@
             <button type="button" id="loopRec" class="looper-btn" title="Запись (двойной клик — бинд MIDI)">●</button>
             <button type="button" id="loopPlay" class="looper-btn" title="Играть/стоп (двойной клик — бинд MIDI)">▶</button>
             <button type="button" id="loopStop" class="looper-btn" title="Стоп (двойной клик — бинд MIDI)">■</button>
-            <button type="button" id="loopClear" class="looper-btn" title="Очистить (двойной клик — бинд MIDI)">✕</button>
-            <select id="loopChan" title="Канал, на который играет луп"></select>
+            <button type="button" id="loopClear" class="looper-btn" title="Очистить текущую дорожку (двойной клик — бинд MIDI)">✕</button>
+            <button type="button" id="loopChanPrev" class="looper-btn" title="Канал лупера − (двойной клик — бинд MIDI)">‹</button>
+            <select id="loopChan" title="Канал лупера (дорожка)"></select>
+            <button type="button" id="loopChanNext" class="looper-btn" title="Канал лупера + (двойной клик — бинд MIDI)">›</button>
+            <button type="button" id="loopMute" class="looper-btn" title="Мьют дорожки канала (двойной клик — бинд MIDI)">🔇</button>
           </div>
-          <div id="loopTrack" class="loop-track" hidden>
-            <canvas id="loopCanvas"></canvas>
+          <div id="loopTracks" class="loop-tracks" hidden>
+            <div id="loopTracksInner"></div>
             <div id="loopHead" class="loop-head" style="display:none"></div>
           </div>
         </div>

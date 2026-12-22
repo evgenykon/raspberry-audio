@@ -36,9 +36,12 @@
     loopClear: $("loopClear"),
     loopChan: $("loopChan"),
     loopStatus: $("loopStatus"),
-    loopTrack: $("loopTrack"),
-    loopCanvas: $("loopCanvas"),
+    loopTracks: $("loopTracks"),
+    loopTracksInner: $("loopTracksInner"),
     loopHead: $("loopHead"),
+    loopChanPrev: $("loopChanPrev"),
+    loopChanNext: $("loopChanNext"),
+    loopMute: $("loopMute"),
     loopMetro: $("loopMetro"),
     loopBpm: $("loopBpm"),
     loopBpmDown: $("loopBpmDown"),
@@ -955,6 +958,9 @@
     }
     if (el.loopBpmDown) btnBind(el.loopBpmDown, "bpm_down", "Темп −5", "loop:bpm_down");
     if (el.loopBpmUp) btnBind(el.loopBpmUp, "bpm_up", "Темп +5", "loop:bpm_up");
+    if (el.loopChanPrev) btnBind(el.loopChanPrev, "chan_prev", "Канал лупера −", "loop:chan_prev");
+    if (el.loopChanNext) btnBind(el.loopChanNext, "chan_next", "Канал лупера +", "loop:chan_next");
+    if (el.loopMute) btnBind(el.loopMute, "mute", "Мьют дорожки канала", "loop:mute");
     if (el.loopBpm) {
       el.loopBpm.addEventListener("change", () => {
         const v = Number(el.loopBpm.value);
@@ -977,28 +983,15 @@
     el.loopHead.style.left = pct + "%";
   }
 
-  function drawLoopTrack() {
-    const track = el.loopTrack;
-    const cv = el.loopCanvas;
-    if (!track || !cv || !synth || !synth.looper) return;
-    const l = synth.looper;
-    const notes = l.notes || [];
-    if (!notes.length || !l.length_ms) {
-      track.hidden = true;
-      return;
-    }
-    track.hidden = false;
-    const w = cv.clientWidth || 400;
-    const h = cv.clientHeight || 72;
+  function drawLane(cv, track, length) {
+    const w = cv.clientWidth || 300;
+    const h = cv.clientHeight || 44;
     const dpr = window.devicePixelRatio || 1;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-      cv.width = Math.round(w * dpr);
-      cv.height = Math.round(h * dpr);
-    }
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    // сетка по времени (8 долей)
     ctx.strokeStyle = "rgba(255,255,255,0.06)";
     ctx.lineWidth = 1;
     for (let i = 1; i < 8; i++) {
@@ -1008,6 +1001,8 @@
       ctx.lineTo(x, h);
       ctx.stroke();
     }
+    const notes = track.notes || [];
+    if (!notes.length || !length) return;
     let minKey = 127;
     let maxKey = 0;
     for (const n of notes) {
@@ -1016,18 +1011,44 @@
     }
     const span = Math.max(12, maxKey - minKey + 1);
     const band = h / span;
-    const len = l.length_ms;
+    const isCurrent = synth && synth.looper && track.chan === synth.looper.chan;
+    ctx.fillStyle = track.muted ? "#5b6675" : isCurrent ? "#4aa8ff" : "#7dffa1";
     for (const n of notes) {
-      const x = (n.start_ms / len) * w;
-      const bw = Math.max(4, (n.dur_ms / len) * w);
+      const x = (n.start_ms / length) * w;
+      const bw = Math.max(4, (n.dur_ms / length) * w);
       const bh = Math.max(4, band * 0.65);
       const y = h - (n.key - minKey + 1) * band + (band - bh) / 2;
-      const bwClamped = Math.min(bw, w - x);
-      ctx.fillStyle = "#4aa8ff";
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x, y, bwClamped, bh, Math.min(3, bh / 2));
-      else ctx.rect(x, y, bwClamped, bh);
+      if (ctx.roundRect) ctx.roundRect(x, y, Math.min(bw, w - x), bh, Math.min(3, bh / 2));
+      else ctx.rect(x, y, Math.min(bw, w - x), bh);
       ctx.fill();
+    }
+  }
+
+  function drawLoopTracks() {
+    const box = el.loopTracks;
+    const inner = el.loopTracksInner;
+    if (!box || !inner || !synth || !synth.looper) return;
+    const l = synth.looper;
+    let tracks = (l.tracks || []).filter((t) => t.notes && t.notes.length);
+    const placeholder = tracks.length === 0;
+    if (placeholder) {
+      // плейсхолдер: одна пустая дорожка текущего канала
+      tracks = [{ chan: l.chan || 0, muted: false, length_ms: l.length_ms || 0, events: 0, notes: [] }];
+    }
+    box.hidden = false;
+    inner.textContent = "";
+    for (const t of tracks) {
+      const lane = document.createElement("div");
+      lane.className = "loop-lane" + (t.muted ? " muted" : "") + (t.chan === l.chan ? " current" : "");
+      const lbl = document.createElement("span");
+      lbl.className = "loop-lane-label";
+      lbl.textContent = "Ch" + (t.chan + 1);
+      const cv = document.createElement("canvas");
+      cv.className = "loop-lane-canvas";
+      lane.append(lbl, cv);
+      inner.append(lane);
+      drawLane(cv, t, l.length_ms);
     }
   }
 
@@ -1052,20 +1073,27 @@
     }
     if (el.loopBpmDown) el.loopBpmDown.classList.toggle("bound", !!binds["loop:bpm_down"]);
     if (el.loopBpmUp) el.loopBpmUp.classList.toggle("bound", !!binds["loop:bpm_up"]);
+    if (el.loopChanPrev) el.loopChanPrev.classList.toggle("bound", !!binds["loop:chan_prev"]);
+    if (el.loopChanNext) el.loopChanNext.classList.toggle("bound", !!binds["loop:chan_next"]);
+    if (el.loopMute) {
+      el.loopMute.classList.toggle("mute-on", !!l.muted);
+      el.loopMute.classList.toggle("bound", !!binds["loop:mute"]);
+    }
     if (el.loopBpm && document.activeElement !== el.loopBpm && typeof l.bpm === "number") {
       el.loopBpm.value = String(Math.round(l.bpm));
     }
+    const nTracks = (l.tracks || []).filter((t) => t.notes && t.notes.length).length;
     if (l.mode === "recording") {
-      el.loopStatus.textContent = `● запись… ${l.events} событий`;
+      el.loopStatus.textContent = `● запись Ch${l.chan + 1}… ${l.events} событий`;
     } else if (l.mode === "playing") {
-      el.loopStatus.textContent = `▶ петля ${(l.length_ms / 1000).toFixed(1)} с · ${l.events} событий`;
+      el.loopStatus.textContent = `▶ петля ${(l.length_ms / 1000).toFixed(1)} с · ${nTracks} дор. · ${l.events} событий`;
     } else if (l.events) {
-      el.loopStatus.textContent = `■ стоп · петля ${(l.length_ms / 1000).toFixed(1)} с · ${l.events} событий`;
+      el.loopStatus.textContent = `■ стоп · петля ${(l.length_ms / 1000).toFixed(1)} с · ${nTracks} дор. · ${l.events} событий`;
     } else {
       el.loopStatus.textContent = "—";
     }
     if (el.loopHead && l.mode !== "playing") el.loopHead.style.display = "none";
-    drawLoopTrack();
+    drawLoopTracks();
   }
 
   // ---- группы клавиш (зоны): разноцветные полосы под клавиатурой ----
@@ -1721,7 +1749,7 @@
   renderLooper();
   if (el.fxDialog) el.fxDialog.addEventListener("close", () => { bindDialogTarget = null; });
   window.addEventListener("resize", () => {
-    if (el.loopTrack && !el.loopTrack.hidden) drawLoopTrack();
+    if (el.loopTracks && !el.loopTracks.hidden) drawLoopTracks();
   });
 
   // MIDI bind rows: master gain and preset next/prev

@@ -170,6 +170,16 @@ struct LooperView {
     chan: u8,
     bpm: f32,
     metronome: bool,
+    muted: bool,
+    tracks: Vec<LoopTrackView>,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+struct LoopTrackView {
+    chan: u8,
+    muted: bool,
+    length_ms: u32,
+    events: usize,
     notes: Vec<LoopNote>,
 }
 
@@ -226,7 +236,16 @@ fn valid_target(t: &str) -> bool {
     if let Some(a) = t.strip_prefix("loop:") {
         return matches!(
             a,
-            "record" | "play" | "stop" | "clear" | "metronome" | "bpm_up" | "bpm_down"
+            "record"
+                | "play"
+                | "stop"
+                | "clear"
+                | "metronome"
+                | "bpm_up"
+                | "bpm_down"
+                | "mute"
+                | "chan_next"
+                | "chan_prev"
         );
     }
     if let Some(p) = t.strip_prefix("param:") {
@@ -278,7 +297,9 @@ struct LoopEvent {
 
 struct LooperState {
     mode: LoopMode,
-    events: Vec<LoopEvent>,
+    /// события по каналам (многодорожечный луп: дорожка = канал)
+    events: Vec<Vec<LoopEvent>>,
+    muted: [bool; 16],
     length_ms: u32,
     chan: u8,
     rec_start: Option<Instant>,
@@ -293,7 +314,8 @@ impl Default for LooperState {
     fn default() -> Self {
         Self {
             mode: LoopMode::Idle,
-            events: Vec::new(),
+            events: vec![Vec::new(); 16],
+            muted: [false; 16],
             length_ms: 0,
             chan: 0,
             rec_start: None,
@@ -302,6 +324,15 @@ impl Default for LooperState {
             metronome: false,
             metro_gen: 0,
         }
+    }
+}
+
+impl LooperState {
+    fn has_events(&self) -> bool {
+        self.events.iter().any(|e| !e.is_empty())
+    }
+    fn total_events(&self) -> usize {
+        self.events.iter().map(|e| e.len()).sum()
     }
 }
 
@@ -320,10 +351,12 @@ fn finish_loop_length(l: &mut LooperState, raw_ms: u32) {
         let bar = (60000.0 / l.bpm.clamp(30.0, 300.0) * 4.0) as u32;
         let bars = ((raw_ms as f32 / bar as f32).round()).max(1.0) as u32;
         l.length_ms = bars * bar;
-        let len = l.length_ms;
-        l.events.retain(|e| e.t_ms < len);
     } else {
         l.length_ms = raw_ms.max(200);
+    }
+    let len = l.length_ms;
+    for ch in l.events.iter_mut() {
+        ch.retain(|e| e.t_ms < len);
     }
 }
 
@@ -520,25 +553,39 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
     st.settings.fx = app.fx.lock().unwrap().clone();
     {
         let l = app.looper.lock().unwrap();
-        // сворачиваем пары noteon/noteoff в отрезки для отрисовки дорожки
-        let mut notes: Vec<LoopNote> = Vec::new();
-        let mut open: HashMap<u8, u32> = HashMap::new();
-        for ev in &l.events {
-            if ev.on {
-                open.insert(ev.key, ev.t_ms);
-            } else if let Some(start) = open.remove(&ev.key) {
+        let mut tracks: Vec<LoopTrackView> = Vec::new();
+        for ch in 0..16u8 {
+            let evs = &l.events[ch as usize];
+            if evs.is_empty() {
+                continue;
+            }
+            // сворачиваем пары noteon/noteoff в отрезки для отрисовки дорожки
+            let mut notes: Vec<LoopNote> = Vec::new();
+            let mut open: HashMap<u8, u32> = HashMap::new();
+            for ev in evs {
+                if ev.on {
+                    open.insert(ev.key, ev.t_ms);
+                } else if let Some(st_ms) = open.remove(&ev.key) {
+                    notes.push(LoopNote {
+                        start_ms: st_ms,
+                        dur_ms: ev.t_ms.saturating_sub(st_ms).max(40),
+                        key: ev.key,
+                    });
+                }
+            }
+            for (key, st_ms) in open {
                 notes.push(LoopNote {
-                    start_ms: start,
-                    dur_ms: ev.t_ms.saturating_sub(start).max(40),
-                    key: ev.key,
+                    start_ms: st_ms,
+                    dur_ms: l.length_ms.saturating_sub(st_ms).max(40),
+                    key,
                 });
             }
-        }
-        for (key, start) in open {
-            notes.push(LoopNote {
-                start_ms: start,
-                dur_ms: l.length_ms.saturating_sub(start).max(40),
-                key,
+            tracks.push(LoopTrackView {
+                chan: ch,
+                muted: l.muted[ch as usize],
+                length_ms: l.length_ms,
+                events: evs.len(),
+                notes,
             });
         }
         st.looper = LooperView {
@@ -549,11 +596,12 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
             }
             .to_string(),
             length_ms: l.length_ms,
-            events: l.events.len(),
+            events: l.total_events(),
             chan: l.chan,
             bpm: l.bpm,
             metronome: l.metronome,
-            notes,
+            muted: l.muted[(l.chan as usize).min(15)],
+            tracks,
         };
     }
 }
@@ -742,7 +790,8 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             // MIDI-лупер: {"type":"looper","cmd":"record|stop|play|clear|chan","value":0..15}
             let cmd = msg.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
             match cmd {
-                "record" | "stop" | "play" | "clear" | "metronome" | "bpm_up" | "bpm_down" => {
+                "record" | "stop" | "play" | "clear" | "metronome" | "bpm_up" | "bpm_down"
+                | "mute" | "chan_next" | "chan_prev" => {
                     looper_action(app, cmd).await
                 }
                 "bpm" => {
@@ -1067,16 +1116,19 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                         .max(200);
                     finish_loop_length(&mut l, raw);
                     l.rec_start = None;
-                    l.mode = if l.events.is_empty() {
-                        LoopMode::Idle
-                    } else {
+                    l.mode = if l.has_events() {
                         LoopMode::Playing
+                    } else {
+                        LoopMode::Idle
                     };
                     l.generation += 1;
                     (l.generation, l.mode == LoopMode::Playing)
                 } else {
-                    l.events.clear();
-                    l.length_ms = 0;
+                    let ch = (l.chan as usize).min(15);
+                    l.events[ch].clear();
+                    if !l.has_events() {
+                        l.length_ms = 0;
+                    }
                     l.rec_start = Some(Instant::now());
                     l.mode = LoopMode::Recording;
                     l.generation += 1;
@@ -1121,7 +1173,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                     l.mode = LoopMode::Idle;
                     l.generation += 1;
                     (0, false)
-                } else if l.events.is_empty() {
+                } else if !l.has_events() {
                     (0, false)
                 } else {
                     l.mode = LoopMode::Playing;
@@ -1135,12 +1187,41 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
             }
         }
         "clear" => {
+            let (gen, playing) = {
+                let mut l = app.looper.lock().unwrap();
+                let ch = (l.chan as usize).min(15);
+                l.events[ch].clear();
+                if !l.has_events() {
+                    l.length_ms = 0;
+                    l.mode = LoopMode::Idle;
+                    l.rec_start = None;
+                }
+                l.generation += 1;
+                (l.generation, l.mode == LoopMode::Playing)
+            };
+            if playing {
+                let app2 = app.clone();
+                tokio::spawn(loop_playback(app2, gen));
+            }
+        }
+        "mute" => {
+            let (gen, playing) = {
+                let mut l = app.looper.lock().unwrap();
+                let ch = (l.chan as usize).min(15);
+                l.muted[ch] = !l.muted[ch];
+                l.generation += 1;
+                (l.generation, l.mode == LoopMode::Playing)
+            };
+            if playing {
+                let app2 = app.clone();
+                tokio::spawn(loop_playback(app2, gen));
+            }
+        }
+        "chan_next" | "chan_prev" => {
             let mut l = app.looper.lock().unwrap();
-            l.events.clear();
-            l.length_ms = 0;
-            l.mode = LoopMode::Idle;
-            l.rec_start = None;
-            l.generation += 1;
+            let cur = l.chan as i32;
+            let next = cur + if cmd == "chan_next" { 1 } else { -1 };
+            l.chan = next.rem_euclid(16) as u8;
         }
         _ => return,
     }
@@ -1156,7 +1237,8 @@ fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
             if l.metronome {
                 t_ms = quantize_ms(t_ms, quant_step_ms(l.bpm));
             }
-            l.events.push(LoopEvent {
+            let ch = (l.chan as usize).min(15);
+            l.events[ch].push(LoopEvent {
                 t_ms,
                 on,
                 key,
@@ -1229,35 +1311,44 @@ async fn loop_wait(app: &Arc<App>, start: Instant, until: Duration, length: u32,
 
 async fn loop_playback(app: Arc<App>, gen: u64) {
     loop {
-        let (events, length, chan) = {
+        let (items, length) = {
             let l = app.looper.lock().unwrap();
             if l.mode != LoopMode::Playing || l.generation != gen {
                 return;
             }
-            (l.events.clone(), l.length_ms.max(200), l.chan)
+            let mut items: Vec<(u32, u8, bool, u8, u8)> = Vec::new();
+            for ch in 0..16u8 {
+                if l.muted[ch as usize] {
+                    continue;
+                }
+                for ev in &l.events[ch as usize] {
+                    items.push((ev.t_ms, ch, ev.on, ev.key, ev.vel));
+                }
+            }
+            items.sort_by_key(|x| x.0);
+            (items, l.length_ms.max(200))
         };
-        if events.is_empty() {
+        if items.is_empty() {
             return;
         }
         let start = Instant::now();
-        for ev in &events {
-            let target = Duration::from_millis(ev.t_ms as u64);
-            if !loop_wait(&app, start, target, length, gen).await {
+        for (t_ms, ch, on, key, vel) in &items {
+            if !loop_wait(&app, start, Duration::from_millis(*t_ms as u64), length, gen).await {
                 return;
             }
-            let cmd = if ev.on {
-                format!("noteon {chan} {} {}", ev.key, ev.vel)
+            let cmd = if *on {
+                format!("noteon {ch} {key} {vel}")
             } else {
-                format!("noteoff {chan} {}", ev.key)
+                format!("noteoff {ch} {key}")
             };
             fluid_send(&app.fluid_addr, &cmd).await;
         }
-        let len = Duration::from_millis(length as u64);
-        if !loop_wait(&app, start, len, length, gen).await {
+        if !loop_wait(&app, start, Duration::from_millis(length as u64), length, gen).await {
             return;
         }
     }
 }
+
 
 /// A MIDI event arrived: either store it as the binding being learned,
 /// or drive the control bound to it.
