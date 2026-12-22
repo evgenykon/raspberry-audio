@@ -126,6 +126,7 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 .fx-buttons { display: flex; gap: 10px; }
 
 .fx-btn {
+  position: relative;
   width: 52px;
   height: 52px;
   display: inline-flex;
@@ -137,6 +138,22 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   color: var(--muted);
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.fx-btn.busy::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 13px;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  animation: fxspin 0.7s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes fxspin {
+  to { transform: rotate(360deg); }
 }
 
 .fx-btn svg { width: 28px; height: 28px; }

@@ -40,6 +40,7 @@
   let selectedChan = Math.max(0, Number(localStorage.getItem(CHAN_KEY) || "0") || 0);
   let gainDragging = false;
   let fxDialogFor = null;
+  const fxPending = {};
 
   function setStatus(text, ok) {
     if (!el.status) return;
@@ -210,9 +211,24 @@
   }
 
   function renderFxButtons() {
-    if (el.fxReverb) el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
-    if (el.fxChorus) el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
-    if (el.fxDelay) el.fxDelay.classList.toggle("active", !!fxState("delay").active);
+    const clearBusy = (btn, name) => {
+      if (fxPending[name] !== undefined && fxState(name).active === fxPending[name]) {
+        delete fxPending[name];
+        btn.classList.remove("busy");
+      }
+    };
+    if (el.fxReverb) {
+      el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
+      clearBusy(el.fxReverb, "reverb");
+    }
+    if (el.fxChorus) {
+      el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
+      clearBusy(el.fxChorus, "chorus");
+    }
+    if (el.fxDelay) {
+      el.fxDelay.classList.toggle("active", !!fxState("delay").active);
+      clearBusy(el.fxDelay, "delay");
+    }
   }
 
   function bindFxButton(btn, name) {
@@ -223,6 +239,15 @@
       timer = setTimeout(() => {
         timer = null;
         const next = !fxState(name).active;
+        fxPending[name] = next;
+        btn.classList.add("busy");
+        // fallback: never leave the spinner stuck
+        setTimeout(() => {
+          if (fxPending[name] !== undefined) {
+            delete fxPending[name];
+            btn.classList.remove("busy");
+          }
+        }, 4000);
         send({ type: "set", name: `synth.${name}.active`, value: next ? "1" : "0" });
       }, 230);
     });
