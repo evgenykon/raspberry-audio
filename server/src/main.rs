@@ -896,6 +896,13 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             }
         }
     });
+    // усиление и мягкий лимитер (tanh) прямо в мосту: громко, но без жёсткого
+    // клиппинга, который давал «треск» при boost-е через ALSA softvol
+    let gain: f32 = std::env::var("AUDIO_GAIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2.0_f32)
+        .clamp(0.0_f32, 8.0_f32);
     let mut buf = vec![0u8; 2048]; // 512 stereo frames ≈ 10.7 ms
     let mut out_buf = vec![0u8; 2048];
     let mut last_sent = Instant::now() - Duration::from_millis(100);
@@ -921,10 +928,10 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
         let mut peak_l: i32 = 0;
         let mut peak_r: i32 = 0;
 
-        if delay_on {
-            for i in 0..frames {
-                let l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as f32 / 32768.0;
-                let r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as f32 / 32768.0;
+        for i in 0..frames {
+            let mut l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as f32 / 32768.0;
+            let mut r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as f32 / 32768.0;
+            if delay_on {
                 let rl = (w + LINE_LEN - delay_samples) % LINE_LEN;
                 let dl = line_l[rl];
                 let dr = line_r[rl];
@@ -933,29 +940,20 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
                 line_l[w] = l + dl * fb;
                 line_r[w] = r + dr * fb;
                 w = (w + 1) % LINE_LEN;
-                let oi = (ol.clamp(-1.0, 1.0) * 32767.0) as i16;
-                let oj = (or.clamp(-1.0, 1.0) * 32767.0) as i16;
-                out_buf[i * 4..i * 4 + 2].copy_from_slice(&oi.to_le_bytes());
-                out_buf[i * 4 + 2..i * 4 + 4].copy_from_slice(&oj.to_le_bytes());
-                peak_l = peak_l.max((oi as i32).abs());
-                peak_r = peak_r.max((oj as i32).abs());
+                l = ol;
+                r = or;
             }
-            stdin
-                .write_all(&out_buf[..n])
-                .await
-                .map_err(|e| format!("aplay write: {e}"))?;
-        } else {
-            for i in 0..frames {
-                let l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as i32;
-                let r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as i32;
-                peak_l = peak_l.max(l.abs());
-                peak_r = peak_r.max(r.abs());
-            }
-            stdin
-                .write_all(&buf[..n])
-                .await
-                .map_err(|e| format!("aplay write: {e}"))?;
+            let oi = ((l * gain).tanh().clamp(-1.0, 1.0) * 32767.0) as i16;
+            let oj = ((r * gain).tanh().clamp(-1.0, 1.0) * 32767.0) as i16;
+            out_buf[i * 4..i * 4 + 2].copy_from_slice(&oi.to_le_bytes());
+            out_buf[i * 4 + 2..i * 4 + 4].copy_from_slice(&oj.to_le_bytes());
+            peak_l = peak_l.max((oi as i32).abs());
+            peak_r = peak_r.max((oj as i32).abs());
         }
+        stdin
+            .write_all(&out_buf[..n])
+            .await
+            .map_err(|e| format!("aplay write: {e}"))?;
 
         if last_sent.elapsed() >= Duration::from_millis(50) {
             let norm = |p: i32| -> f32 {
