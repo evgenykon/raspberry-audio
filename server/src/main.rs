@@ -3,7 +3,7 @@
 //
 // Env: FLUID_ADDR (127.0.0.1:9800), BIND_ADDR (0.0.0.0:3000)
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -152,6 +152,22 @@ struct SynthState {
     fonts: Vec<FontInfo>,
     presets: Vec<Preset>,
     channels: Vec<Channel>,
+    bindings: HashMap<String, String>,
+    learning: Option<String>,
+}
+
+/// A hardware MIDI button ("cc:64") or key ("note:60") bound to an effect toggle.
+#[derive(Clone, Debug)]
+struct Binding {
+    kind: String,
+    num: u8,
+    chan: u8,
+}
+
+#[derive(Default)]
+struct Bindings {
+    map: HashMap<String, Binding>,
+    learning: Option<String>,
 }
 
 struct App {
@@ -159,6 +175,7 @@ struct App {
     tx: broadcast::Sender<String>,
     monitored: StdMutex<HashSet<String>>,
     delay: Arc<DelayParams>,
+    bindings: StdMutex<Bindings>,
 }
 
 /// Send one command to the FluidSynth shell and read the response until the
@@ -325,9 +342,20 @@ fn state_message(st: &SynthState) -> String {
     json!({ "type": "state", "state": st }).to_string()
 }
 
+fn apply_bindings(app: &App, st: &mut SynthState) {
+    let b = app.bindings.lock().unwrap();
+    st.bindings = b
+        .map
+        .iter()
+        .map(|(k, v)| (k.clone(), format!("{}:{}", v.kind, v.num)))
+        .collect();
+    st.learning = b.learning.clone();
+}
+
 async fn broadcast_state(app: &Arc<App>) {
     match read_state(&app.fluid_addr, &app.delay).await {
-        Ok(st) => {
+        Ok(mut st) => {
+            apply_bindings(app, &mut st);
             let _ = app.tx.send(state_message(&st));
         }
         Err(err) => {
@@ -378,6 +406,23 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
         }
         "reset" => {
             fluid_cmd(&app.fluid_addr, "reset").await?;
+        }
+        "learn" => {
+            let effect = msg
+                .get("effect")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "learn: missing effect".to_string())?;
+            if !matches!(effect, "reverb" | "chorus" | "delay") {
+                return Err(format!("learn: unknown effect {effect}"));
+            }
+            app.bindings.lock().unwrap().learning = Some(effect.to_string());
+        }
+        "unbind" => {
+            let effect = msg
+                .get("effect")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "unbind: missing effect".to_string())?;
+            app.bindings.lock().unwrap().map.remove(effect);
         }
         "set" => {
             let name = msg
@@ -447,7 +492,7 @@ fn parse_aseqdump_ports(text: &str) -> Vec<String> {
             continue;
         }
         let rest = line[port.len()..].trim();
-        if rest.starts_with("System") || rest.starts_with("Midi Through") {
+        if rest.starts_with("System") {
             continue;
         }
         ports.push(port.to_string());
@@ -479,6 +524,48 @@ fn parse_note_line(line: &str) -> Option<(bool, u8, u8)> {
     Some((on, key, vel))
 }
 
+/// " 28:0   Note on   0, note 60, velocity 100" -> channel index
+fn parse_channel(line: &str) -> u8 {
+    // the channel sits before the first comma after the event name
+    if let Some(rest) = line.split_once(',') {
+        let head = rest.0.trim_end();
+        let num: String = head
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        if let Ok(v) = num.parse::<u8>() {
+            return v;
+        }
+    }
+    0
+}
+
+/// " 28:0   Control change   0, controller 64, value 127" -> (chan, ctrl, value)
+fn parse_cc_line(line: &str) -> Option<(u8, u8, u8)> {
+    if !line.contains("Control change") {
+        return None;
+    }
+    let ctrl: u8 = line
+        .split("controller ")
+        .nth(1)?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    let value: u8 = line
+        .split("value ")
+        .nth(1)?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    Some((parse_channel(line), ctrl, value))
+}
+
 async fn monitor_port(app: Arc<App>, port: String) {
     // stdbuf -oL: aseqdump block-buffers stdout when piped, which made the
     // on-screen keyboard lag behind the real key presses
@@ -497,9 +584,80 @@ async fn monitor_port(app: Arc<App>, port: String) {
             let _ = app
                 .tx
                 .send(json!({ "type": "note", "on": on, "key": key, "vel": vel }).to_string());
+            if on {
+                let chan = parse_channel(&line);
+                handle_midi_trigger(&app, "note", key, chan).await;
+            }
+        } else if let Some((chan, ctrl, value)) = parse_cc_line(&line) {
+            let _ = app.tx.send(
+                json!({ "type": "cc", "chan": chan, "ctrl": ctrl, "value": value }).to_string(),
+            );
+            if value >= 64 {
+                handle_midi_trigger(&app, "cc", ctrl, chan).await;
+            }
         }
     }
     let _ = child.kill().await;
+}
+
+/// A MIDI button was pressed: either store it as the binding being learned,
+/// or toggle the effect bound to it.
+async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8) {
+    let learned = {
+        let mut b = app.bindings.lock().unwrap();
+        if let Some(effect) = b.learning.clone() {
+            b.map.insert(
+                effect,
+                Binding {
+                    kind: kind.to_string(),
+                    num,
+                    chan,
+                },
+            );
+            b.learning = None;
+            true
+        } else {
+            false
+        }
+    };
+    if learned {
+        broadcast_state(app).await;
+        return;
+    }
+
+    let matched = {
+        let b = app.bindings.lock().unwrap();
+        b.map
+            .iter()
+            .find(|(_, bd)| bd.kind == kind && bd.num == num && bd.chan == chan)
+            .map(|(k, _)| k.clone())
+    };
+    if let Some(effect) = matched {
+        toggle_effect(app, &effect).await;
+    }
+}
+
+async fn toggle_effect(app: &Arc<App>, effect: &str) {
+    match effect {
+        "delay" => {
+            let next = !app.delay.active();
+            app.delay.set("active", if next { 1.0 } else { 0.0 });
+        }
+        "reverb" | "chorus" => {
+            let Ok(cur) = fluid_cmd(&app.fluid_addr, &format!("get synth.{effect}.active")).await
+            else {
+                return;
+            };
+            let next = cur.trim() != "1";
+            let _ = fluid_cmd(
+                &app.fluid_addr,
+                &format!("set synth.{effect}.active {}", if next { 1 } else { 0 }),
+            )
+            .await;
+        }
+        _ => return,
+    }
+    broadcast_state(app).await;
 }
 
 async fn monitor_loop(app: Arc<App>) {
@@ -667,7 +825,8 @@ async fn handle_ws(socket: WebSocket, app: Arc<App>) {
     let mut rx = app.tx.subscribe();
 
     match read_state(&app.fluid_addr, &app.delay).await {
-        Ok(st) => {
+        Ok(mut st) => {
+            apply_bindings(&app, &mut st);
             if sink
                 .send(Message::Text(state_message(&st).into()))
                 .await
@@ -719,7 +878,10 @@ async fn handle_ws(socket: WebSocket, app: Arc<App>) {
 
 async fn api_state(State(app): State<Arc<App>>) -> impl IntoResponse {
     match read_state(&app.fluid_addr, &app.delay).await {
-        Ok(st) => Json(json!({ "state": st })),
+        Ok(mut st) => {
+            apply_bindings(&app, &mut st);
+            Json(json!({ "state": st }))
+        }
         Err(err) => Json(json!({ "error": err })),
     }
 }
@@ -741,6 +903,7 @@ async fn main() {
         tx,
         monitored: StdMutex::new(HashSet::new()),
         delay: Arc::new(DelayParams::new()),
+        bindings: StdMutex::new(Bindings::default()),
     });
 
     tokio::spawn(monitor_loop(app.clone()));

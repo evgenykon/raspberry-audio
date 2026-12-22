@@ -178,6 +178,43 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 .fx-dialog .buttons { margin-top: 14px; }
 .fx-dialog .buttons button { flex: 1; }
 
+.fx-bind {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.fx-bind-title {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.fx-bind-row { display: flex; align-items: center; gap: 8px; }
+
+.fx-bind-value {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-bind-row button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.fx-bind-row button:hover { border-color: var(--accent); }
+
+.fx-bind .hint { margin: 8px 0 0; color: var(--accent); }
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);

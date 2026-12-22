@@ -273,7 +273,44 @@
       row.append(label, input, out);
       el.fxDialogBody.append(row);
     }
+
+    // MIDI button binding (learn)
+    const bindBox = document.createElement("div");
+    bindBox.className = "fx-bind";
+    const bindTitle = document.createElement("div");
+    bindTitle.className = "fx-bind-title";
+    bindTitle.textContent = "MIDI-кнопка";
+    const bindRow = document.createElement("div");
+    bindRow.className = "fx-bind-row";
+    const bindVal = document.createElement("span");
+    bindVal.id = "fxBindValue";
+    bindVal.className = "fx-bind-value";
+    bindVal.textContent = "не назначена";
+    const bindBtn = document.createElement("button");
+    bindBtn.type = "button";
+    bindBtn.id = "fxBindBtn";
+    bindBtn.textContent = "Назначить";
+    bindBtn.addEventListener("click", () => {
+      send({ type: "learn", effect: name });
+    });
+    const unbindBtn = document.createElement("button");
+    unbindBtn.type = "button";
+    unbindBtn.id = "fxUnbindBtn";
+    unbindBtn.textContent = "Сбросить";
+    unbindBtn.addEventListener("click", () => {
+      send({ type: "unbind", effect: name });
+    });
+    bindRow.append(bindVal, bindBtn, unbindBtn);
+    const bindHint = document.createElement("div");
+    bindHint.id = "fxLearnHint";
+    bindHint.className = "hint";
+    bindHint.hidden = true;
+    bindHint.textContent = "Нажми кнопку или клавишу на MIDI-клавиатуре…";
+    bindBox.append(bindTitle, bindRow, bindHint);
+    el.fxDialogBody.append(bindBox);
+
     el.fxDialog.showModal();
+    renderFxDialog();
   }
 
   function renderFxDialog() {
@@ -288,6 +325,20 @@
       const out = input.parentElement.querySelector("output");
       if (out) out.textContent = fmtVal(val, p.step);
     }
+    const bindVal = el.fxDialogBody.querySelector("#fxBindValue");
+    const bindHint = el.fxDialogBody.querySelector("#fxLearnHint");
+    const learning = synth.learning === fxDialogFor;
+    if (bindVal) {
+      const b = (synth.bindings || {})[fxDialogFor];
+      bindVal.textContent = learning ? "ожидание кнопки…" : b ? fmtBinding(b) : "не назначена";
+    }
+    if (bindHint) bindHint.hidden = !learning;
+  }
+
+  function fmtBinding(b) {
+    const [kind, num] = String(b).split(":");
+    const n = Number(num);
+    return kind === "cc" ? "CC " + n : "Нота " + n;
   }
 
   function renderFonts() {
