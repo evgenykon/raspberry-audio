@@ -878,15 +878,16 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
     // открыть ALSA-миксеры на максимум (PCM + softvol-буст из /etc/asound.conf);
     // softvol-контрол создаётся только при первом открытии устройства, поэтому ретраим
     let boost = std::env::var("AUDIO_BOOST").unwrap_or_else(|_| "75%".to_string());
+    let card = std::env::var("AUDIO_CARD").unwrap_or_else(|_| "Headphones".to_string());
     tokio::spawn(async move {
         for _ in 0..20 {
             tokio::time::sleep(Duration::from_millis(400)).await;
             let _ = Command::new("amixer")
-                .args(["-c", "0", "sset", "PCM", "100%"])
+                .args(["-c", &card, "sset", "PCM", "100%"])
                 .output()
                 .await;
             let ok = Command::new("amixer")
-                .args(["-c", "0", "sset", "AudioPiBoost", &boost])
+                .args(["-c", &card, "sset", "AudioPiBoost", &boost])
                 .output()
                 .await
                 .map(|o| o.status.success())
