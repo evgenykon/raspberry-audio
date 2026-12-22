@@ -746,6 +746,8 @@ output { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 38px; t
 
 .zone-editor { margin-top: 8px; }
 .zone-editor .hint { margin: 0; }
+.zone-main { margin-top: 10px; }
+.zone-main select { flex: 1 1 auto; max-width: 420px; }
 
 .zone-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .zone-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; }

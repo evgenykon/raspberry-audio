@@ -13,13 +13,6 @@
     <a class="icon-btn" href="settings.html" title="Настройки" aria-label="Настройки">⚙</a>
   </header>
 
-  <div class="toolbar">
-    <label class="combo grow">
-      <span>Банк звуков</span>
-      <select id="presetSelect"></select>
-    </label>
-  </div>
-
   <main class="play-col">
     <div class="center-col">
       <section class="panel piano-panel">
@@ -30,6 +23,10 @@
         </div>
         <div id="piano" class="piano"></div>
         <div id="zoneStrip" class="zone-strip" hidden></div>
+        <div class="zone-row zone-main">
+          <span class="zone-lbl">Банк звуков</span>
+          <select id="presetSelect"></select>
+        </div>
         <div id="zoneEditor" class="zone-editor"></div>
       </section>
 
