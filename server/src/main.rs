@@ -1399,18 +1399,24 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
         }
     } else if let Some(effect) = target.strip_prefix("fx:") {
         if kind == "cc" {
-            // абсолютная логика: 127 (≥64) = вкл, 0 (<64) = выкл, как просил пользователь
-            set_effect(app, effect, value >= 64).await;
+            // абсолютная логика: 127 = вкл, 0 = выкл; промежуточные значения
+            // (дребезг/шум ручки) игнорируем
+            if value >= 120 {
+                set_effect(app, effect, true).await;
+            } else if value <= 8 {
+                set_effect(app, effect, false).await;
+            }
         } else {
             toggle_effect(app, effect).await;
         }
     } else if let Some(action) = target.strip_prefix("loop:") {
-        let pressed = if kind == "cc" { value >= 64 } else { true };
+        // кнопка/педаль шлёт 127 на нажатие и 0 на отпускание — реагируем только на 127
+        let pressed = if kind == "cc" { value >= 120 } else { true };
         if pressed {
             looper_action(app, action).await;
         }
     } else if target == "act:preset_next" || target == "act:preset_prev" {
-        let pressed = if kind == "cc" { value >= 64 } else { true };
+        let pressed = if kind == "cc" { value >= 120 } else { true };
         if pressed {
             change_preset(app, target == "act:preset_next", chan).await;
         }
