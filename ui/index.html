@@ -9,22 +9,24 @@
 <body data-page="main">
   <main class="play-col">
     <div class="center-col">
-      <section class="panel piano-panel">
-        <div class="piano-head">
+      <section class="panel acc-panel piano-panel" data-acc="keyboard">
+        <div class="piano-head acc-head">
           <h2>Клавиатура</h2>
           <div id="midiSignals" class="midi-signals" aria-live="polite"></div>
           <button type="button" id="zoneAddBtn" class="gear-btn" title="Добавить группу клавиш">＋</button>
         </div>
-        <div id="piano" class="piano"></div>
-        <div id="zoneStrip" class="zone-strip" hidden></div>
-        <div class="zone-row zone-main">
-          <span class="zone-lbl">Банк звуков</span>
-          <select id="presetSelect"></select>
-          <div id="zoneEditor" class="zone-editor"></div>
+        <div class="acc-body">
+          <div id="piano" class="piano"></div>
+          <div id="zoneStrip" class="zone-strip" hidden></div>
+          <div class="zone-row zone-main">
+            <span class="zone-lbl">Банк звуков</span>
+            <select id="presetSelect"></select>
+            <div id="zoneEditor" class="zone-editor"></div>
+          </div>
         </div>
       </section>
 
-      <section class="panel acc-panel effects-panel" data-acc="effects">
+      <section class="panel acc-panel effects-panel collapsed" data-acc="effects">
         <div class="fx-head acc-head">
           <h2>Эффекты</h2>
           <div class="fx-presets">

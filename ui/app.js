@@ -855,7 +855,7 @@
     const head = p.querySelector(".acc-head");
     if (!head) continue;
     head.addEventListener("click", (ev) => {
-      if (ev.target.closest && ev.target.closest("select,button,a,input")) return;
+      if (ev.target.closest && ev.target.closest("select,button,a,input,.midi-signals,.fx-presets,.looper-tools")) return;
       if (p.classList.contains("collapsed")) setAccordion(p.dataset.acc);
     });
   }
