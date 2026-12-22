@@ -347,13 +347,16 @@ fn quantize_ms(t: u32, step: u32) -> u32 {
 
 /// Завершение записи: длину петли при включённом метрономе выравниваем по тактам.
 fn finish_loop_length(l: &mut LooperState, raw_ms: u32) {
-    if l.metronome {
+    let old_len = l.length_ms;
+    let new_len = if l.metronome {
         let bar = (60000.0 / l.bpm.clamp(30.0, 300.0) * 4.0) as u32;
         let bars = ((raw_ms as f32 / bar as f32).round()).max(1.0) as u32;
-        l.length_ms = bars * bar;
+        bars * bar
     } else {
-        l.length_ms = raw_ms.max(200);
-    }
+        raw_ms.max(200)
+    };
+    // при овердабе существующая петля не должна укорачиваться
+    l.length_ms = new_len.max(old_len);
     let len = l.length_ms;
     for ch in l.events.iter_mut() {
         ch.retain(|e| e.t_ms < len);
@@ -1132,7 +1135,9 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                     l.rec_start = Some(Instant::now());
                     l.mode = LoopMode::Recording;
                     l.generation += 1;
-                    (0, false)
+                    // овердаб: другие дорожки продолжают играть, пока пишется новая
+                    let play = l.has_events() && l.length_ms > 0;
+                    (if play { l.generation } else { 0 }, play)
                 }
             };
             if playing {
@@ -1316,7 +1321,7 @@ async fn loop_wait(app: &Arc<App>, start: Instant, until: Duration, length: u32,
         let chunk = (until - now).min(Duration::from_millis(40));
         tokio::time::sleep(chunk).await;
         let l = app.looper.lock().unwrap();
-        if l.mode != LoopMode::Playing || l.generation != gen {
+        if (l.mode != LoopMode::Playing && l.mode != LoopMode::Recording) || l.generation != gen {
             return false;
         }
     }
@@ -1326,12 +1331,18 @@ async fn loop_playback(app: Arc<App>, gen: u64) {
     loop {
         let (items, length) = {
             let l = app.looper.lock().unwrap();
-            if l.mode != LoopMode::Playing || l.generation != gen {
+            let playing = l.mode == LoopMode::Playing;
+            let recording = l.mode == LoopMode::Recording;
+            if (!playing && !recording) || l.generation != gen {
                 return;
             }
             let mut items: Vec<(u32, u8, bool, u8, u8)> = Vec::new();
             for ch in 0..16u8 {
                 if l.muted[ch as usize] {
+                    continue;
+                }
+                // во время записи не играем записываемый канал (овердаб остальных дорожек)
+                if recording && ch == l.chan {
                     continue;
                 }
                 for ev in &l.events[ch as usize] {
@@ -1341,6 +1352,10 @@ async fn loop_playback(app: Arc<App>, gen: u64) {
             items.sort_by_key(|x| x.0);
             (items, l.length_ms.max(200))
         };
+        if !(app.looper.lock().unwrap().mode == LoopMode::Playing || app.looper.lock().unwrap().mode == LoopMode::Recording) {
+            return;
+        }
+
         if items.is_empty() {
             return;
         }
