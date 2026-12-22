@@ -721,7 +721,10 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
             toggle_effect(app, effect).await;
         }
     } else if target == "act:preset_next" || target == "act:preset_prev" {
-        change_preset(app, target == "act:preset_next", chan).await;
+        let pressed = if kind == "cc" { value >= 64 } else { true };
+        if pressed {
+            change_preset(app, target == "act:preset_next", chan).await;
+        }
     }
 }
 
