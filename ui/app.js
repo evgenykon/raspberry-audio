@@ -907,10 +907,8 @@
     const strip = el.zoneStrip;
     if (strip) {
       strip.textContent = "";
-      if (!zones.length) {
-        strip.hidden = true;
-      } else {
-        strip.hidden = false;
+      strip.hidden = false;
+      {
         zones.forEach((z, i) => {
           const bar = document.createElement("div");
           bar.className = "zone-bar" + (editingZone === i ? " editing" : "");
@@ -1069,27 +1067,41 @@
     ed.append(row);
   }
 
+  function addZoneRange(lowIn, highIn) {
+    const low = Math.max(24, Math.min(119, lowIn));
+    const high = Math.max(low, Math.min(119, highIn));
+    const used = new Set(zones.map((z) => z.chan));
+    let chan = 1;
+    while (used.has(chan) && chan < 15) chan++;
+    zones.push({ low, high, chan, shift: 0 });
+    editingZone = zones.length - 1;
+    // новая группа получает инструмент, выбранный основным (тулбар / selectedChan)
+    const mainName = zonePresetName({ chan: selectedChan });
+    const pr = ((synth && synth.presets) || []).find((p) => p.name === mainName);
+    if (pr) send({ type: "select", chan, font: pr.font, bank: pr.bank, prog: pr.prog });
+    saveZones();
+    renderZones();
+  }
+
   if (el.zoneAddBtn) {
     el.zoneAddBtn.addEventListener("click", () => {
       let low = 24;
       let high = 47;
-      let chan = 1;
       if (zones.length) {
         const maxHigh = Math.max(...zones.map((z) => z.high));
         low = Math.min(maxHigh + 1, 119);
         high = Math.min(low + 23, 119);
-        const used = new Set(zones.map((z) => z.chan));
-        chan = 1;
-        while (used.has(chan) && chan < 15) chan++;
       }
-      zones.push({ low, high, chan, shift: 0 });
-      editingZone = zones.length - 1;
-      // новая группа получает инструмент, выбранный основным (тулбар / selectedChan)
-      const mainName = zonePresetName({ chan: selectedChan });
-      const pr = ((synth && synth.presets) || []).find((p) => p.name === mainName);
-      if (pr) send({ type: "select", chan, font: pr.font, bank: pr.bank, prog: pr.prog });
-      saveZones();
-      renderZones();
+      addZoneRange(low, high);
+    });
+  }
+
+  // двойной клик по пустому месту полосы — новая группа с этого места
+  if (el.zoneStrip) {
+    el.zoneStrip.addEventListener("dblclick", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest(".zone-bar")) return;
+      const note = zoneFromX(ev.clientX);
+      addZoneRange(note, note + 23);
     });
   }
 
