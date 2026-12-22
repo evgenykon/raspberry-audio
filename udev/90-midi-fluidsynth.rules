@@ -1,0 +1,3 @@
+# Restart FluidSynth when a USB audio/MIDI class device is plugged in,
+# so midi.autoconnect picks up the new ALSA-seq port.
+ACTION=="add", SUBSYSTEM=="sound", DRIVERS=="snd_usb_audio", RUN+="/usr/bin/systemctl --no-block restart fluidsynth.service"
