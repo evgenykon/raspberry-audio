@@ -728,9 +728,20 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
     }
 }
 
+/// Fire-and-forget shell command: `set …` produces no output, so there is no
+/// need to wait for the idle timeout (which made knob streams lag badly).
+async fn fluid_send(addr: &str, cmd: &str) {
+    if let Ok(Ok(mut stream)) =
+        tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await
+    {
+        let _ = stream.write_all(format!("{cmd}\n").as_bytes()).await;
+        let _ = stream.flush().await;
+    }
+}
+
 async fn apply_param(app: &Arc<App>, setting: &str, value: f32) {
     if setting == "gain" {
-        let _ = fluid_cmd(
+        fluid_send(
             &app.fluid_addr,
             &format!("set synth.gain {:.3}", value.clamp(0.0, 5.0)),
         )
@@ -738,9 +749,13 @@ async fn apply_param(app: &Arc<App>, setting: &str, value: f32) {
     } else if let Some(field) = setting.strip_prefix("delay.") {
         app.delay.set(field, value);
     } else if setting.starts_with("synth.") {
-        let _ = fluid_cmd(&app.fluid_addr, &format!("set {setting} {value:.3}")).await;
+        fluid_send(&app.fluid_addr, &format!("set {setting} {value:.3}")).await;
     }
-    broadcast_state(app).await;
+    // light-weight update instead of a full state re-read (state takes ~100 ms
+    // and is too slow for a knob stream)
+    let _ = app.tx.send(
+        json!({ "type": "param", "setting": setting, "value": value }).to_string(),
+    );
 }
 
 async fn change_preset(app: &Arc<App>, next: bool, chan: u8) {

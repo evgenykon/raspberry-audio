@@ -103,6 +103,8 @@
         setKeyLit(msg.key, !!msg.on);
       } else if (msg.type === "level") {
         setLevel(msg.l, msg.r);
+      } else if (msg.type === "param") {
+        applyParamMessage(msg.setting, msg.value);
       } else if (msg.type === "error") {
         showError(msg.message || "ошибка");
       }
@@ -205,6 +207,28 @@
     const norm = (v) => Math.max(0, Math.min(1, Number(v) || 0));
     if (el.vuL) el.vuL.style.height = norm(l) * 100 + "%";
     if (el.vuR) el.vuR.style.height = norm(r) * 100 + "%";
+  }
+
+  // light-weight param update pushed by the server for knob (CC) bindings
+  function applyParamMessage(setting, value) {
+    if (!synth || typeof value !== "number") return;
+    if (setting === "gain") {
+      synth.gain = value;
+      renderGain();
+      return;
+    }
+    const path = String(setting).startsWith("synth.") ? String(setting).slice(6) : String(setting);
+    const parts = path.split(".");
+    let obj = synth.settings;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!obj) return;
+      obj = obj[parts[i]];
+    }
+    if (!obj) return;
+    const key = parts[parts.length - 1].replace(/-/g, "_");
+    obj[key] = value;
+    renderFxDialog();
+    renderFxButtons();
   }
 
   // ---- effects: icon buttons + parameter dialog ----
