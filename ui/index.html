@@ -32,92 +32,7 @@
 
       <section class="panel effects-panel">
         <h2>Эффекты</h2>
-        <div class="fx-chain">
-          <span class="fx-jack">IN</span>
-          <span class="fx-wire"><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 18 C 12 4, 32 32, 42 18"/></svg></span>
-
-          <button type="button" class="fx-btn" id="fxReverb"
-                  title="Реверберация — клик: вкл/выкл, кнопка на педали: настройки"
-                  aria-label="Реверберация">
-            <svg class="pedal" viewBox="0 0 120 160" aria-hidden="true">
-              <defs>
-                <linearGradient id="pedRev" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#2e9be0"/>
-                  <stop offset="1" stop-color="#0d3c61"/>
-                </linearGradient>
-              </defs>
-              <rect x="8" y="8" width="104" height="144" rx="14" fill="url(#pedRev)" stroke="#09283f" stroke-width="3"/>
-              <rect x="18" y="18" width="84" height="26" rx="6" fill="#0b2a42" opacity="0.6"/>
-              <circle class="pedal-led" cx="28" cy="31" r="5" stroke="#08131c" stroke-width="1.5"/>
-              <text x="64" y="36" text-anchor="middle" fill="#eaf6ff" font-size="12" font-family="sans-serif" letter-spacing="1">REVERB</text>
-              <circle cx="36" cy="78" r="12" fill="#0e1d2b" stroke="#dff1ff" stroke-width="2"/>
-              <line x1="36" y1="78" x2="36" y2="69" stroke="#dff1ff" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="60" cy="78" r="12" fill="#0e1d2b" stroke="#dff1ff" stroke-width="2"/>
-              <line x1="60" y1="78" x2="66" y2="70" stroke="#dff1ff" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="84" cy="78" r="12" fill="#0e1d2b" stroke="#dff1ff" stroke-width="2"/>
-              <line x1="84" y1="78" x2="78" y2="70" stroke="#dff1ff" stroke-width="2" stroke-linecap="round"/>
-              <circle class="pedal-switch" cx="60" cy="126" r="15" fill="#c7d0db" stroke="#4d5966" stroke-width="3"/>
-              <circle class="pedal-switch" cx="60" cy="126" r="6" fill="#8b96a3"/>
-            </svg>
-          </button>
-
-          <span class="fx-wire"><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 18 C 12 32, 32 4, 42 18"/></svg></span>
-
-          <button type="button" class="fx-btn" id="fxChorus"
-                  title="Хорус — клик: вкл/выкл, кнопка на педали: настройки"
-                  aria-label="Хорус">
-            <svg class="pedal" viewBox="0 0 120 160" aria-hidden="true">
-              <defs>
-                <linearGradient id="pedCho" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#a55eea"/>
-                  <stop offset="1" stop-color="#4b2d73"/>
-                </linearGradient>
-              </defs>
-              <rect x="8" y="8" width="104" height="144" rx="14" fill="url(#pedCho)" stroke="#2a1742" stroke-width="3"/>
-              <rect x="18" y="18" width="84" height="26" rx="6" fill="#2a1742" opacity="0.6"/>
-              <circle class="pedal-led" cx="28" cy="31" r="5" stroke="#140b20" stroke-width="1.5"/>
-              <text x="64" y="36" text-anchor="middle" fill="#f4ecff" font-size="12" font-family="sans-serif" letter-spacing="1">CHORUS</text>
-              <circle cx="36" cy="78" r="12" fill="#1b1029" stroke="#e3d4ff" stroke-width="2"/>
-              <line x1="36" y1="78" x2="42" y2="70" stroke="#e3d4ff" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="60" cy="78" r="12" fill="#1b1029" stroke="#e3d4ff" stroke-width="2"/>
-              <line x1="60" y1="78" x2="54" y2="70" stroke="#e3d4ff" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="84" cy="78" r="12" fill="#1b1029" stroke="#e3d4ff" stroke-width="2"/>
-              <line x1="84" y1="78" x2="84" y2="69" stroke="#e3d4ff" stroke-width="2" stroke-linecap="round"/>
-              <circle class="pedal-switch" cx="60" cy="126" r="15" fill="#c7d0db" stroke="#4d5966" stroke-width="3"/>
-              <circle class="pedal-switch" cx="60" cy="126" r="6" fill="#8b96a3"/>
-            </svg>
-          </button>
-
-          <span class="fx-wire"><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 18 C 12 4, 32 32, 42 18"/></svg></span>
-
-          <button type="button" class="fx-btn" id="fxDelay"
-                  title="Задержка (эхо) — клик: вкл/выкл, кнопка на педали: настройки"
-                  aria-label="Задержка">
-            <svg class="pedal" viewBox="0 0 120 160" aria-hidden="true">
-              <defs>
-                <linearGradient id="pedDelay" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#f0932b"/>
-                  <stop offset="1" stop-color="#8e4a0b"/>
-                </linearGradient>
-              </defs>
-              <rect x="8" y="8" width="104" height="144" rx="14" fill="url(#pedDelay)" stroke="#4a2606" stroke-width="3"/>
-              <rect x="18" y="18" width="84" height="26" rx="6" fill="#4a2606" opacity="0.55"/>
-              <circle class="pedal-led" cx="28" cy="31" r="5" stroke="#231203" stroke-width="1.5"/>
-              <text x="64" y="36" text-anchor="middle" fill="#fff3e0" font-size="12" font-family="sans-serif" letter-spacing="1">DELAY</text>
-              <circle cx="36" cy="78" r="12" fill="#2b1806" stroke="#ffd9a8" stroke-width="2"/>
-              <line x1="36" y1="78" x2="36" y2="69" stroke="#ffd9a8" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="60" cy="78" r="12" fill="#2b1806" stroke="#ffd9a8" stroke-width="2"/>
-              <line x1="60" y1="78" x2="66" y2="70" stroke="#ffd9a8" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="84" cy="78" r="12" fill="#2b1806" stroke="#ffd9a8" stroke-width="2"/>
-              <line x1="84" y1="78" x2="78" y2="70" stroke="#ffd9a8" stroke-width="2" stroke-linecap="round"/>
-              <circle class="pedal-switch" cx="60" cy="126" r="15" fill="#c7d0db" stroke="#4d5966" stroke-width="3"/>
-              <circle class="pedal-switch" cx="60" cy="126" r="6" fill="#8b96a3"/>
-            </svg>
-          </button>
-
-          <span class="fx-wire"><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 18 C 12 32, 32 4, 42 18"/></svg></span>
-          <span class="fx-jack">OUT</span>
-        </div>
+        <div class="fx-chain" id="fxChain"></div>
       </section>
     </div>
 
@@ -167,6 +82,16 @@
     <form method="dialog">
       <h3 id="fxDialogTitle">—</h3>
       <div id="fxDialogBody" class="fx-dialog-body"></div>
+      <div class="row buttons">
+        <button type="submit" class="fx-close">Закрыть</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="fxLibrary" class="fx-dialog">
+    <form method="dialog">
+      <h3>Библиотека педалей</h3>
+      <div id="fxLibraryBody" class="fx-lib"></div>
       <div class="row buttons">
         <button type="submit" class="fx-close">Закрыть</button>
       </div>

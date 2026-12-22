@@ -18,9 +18,9 @@
     gainValue: $("gainValue"),
     vuL: $("vuL"),
     vuR: $("vuR"),
-    fxReverb: $("fxReverb"),
-    fxChorus: $("fxChorus"),
-    fxDelay: $("fxDelay"),
+    fxChain: $("fxChain"),
+    fxLibrary: $("fxLibrary"),
+    fxLibraryBody: $("fxLibraryBody"),
     fxDialog: $("fxDialog"),
     fxDialogTitle: $("fxDialogTitle"),
     fxDialogBody: $("fxDialogBody"),
@@ -139,7 +139,7 @@
     if (el.presetSelect) renderPresetSelect();
     if (el.channelSelect) renderChannelSelect();
     if (el.gain) renderGain();
-    if (el.fxReverb) renderFxButtons();
+    if (el.fxChain) renderFxButtons();
     if (el.fonts) renderFonts();
     renderFxDialog();
     renderBindRows();
@@ -286,9 +286,189 @@
   }
 
   function renderFxButtons() {
-    if (el.fxReverb) el.fxReverb.classList.toggle("active", !!fxState("reverb").active);
-    if (el.fxChorus) el.fxChorus.classList.toggle("active", !!fxState("chorus").active);
-    if (el.fxDelay) el.fxDelay.classList.toggle("active", !!fxState("delay").active);
+    for (const btn of document.querySelectorAll(".fx-btn[data-effect]")) {
+      btn.classList.toggle("active", !!fxState(btn.dataset.effect).active);
+    }
+  }
+
+  // ---- педали: библиотека, цепочка, добавление/удаление ----
+  const FX_ORDER = ["reverb", "chorus", "delay"];
+  const FX_NAMES = {
+    reverb: "Реверберация",
+    chorus: "Хорус",
+    delay: "Задержка (эхо)",
+  };
+  const FX_SOURCE = {
+    reverb: "FluidSynth · reverb",
+    chorus: "FluidSynth · chorus",
+    delay: "мост · эхо",
+  };
+  const PEDAL_DEFS = {
+    reverb: {
+      label: "REVERB", gid: "pedRev", top: "#2e9be0", bot: "#0d3c61", body: "#09283f",
+      strip: "#0b2a42", ledStroke: "#08131c", text: "#eaf6ff", kfill: "#0e1d2b", kstroke: "#dff1ff",
+      knobs: [[36, 78, 36, 69], [60, 78, 66, 70], [84, 78, 78, 70]],
+    },
+    chorus: {
+      label: "CHORUS", gid: "pedCho", top: "#a55eea", bot: "#4b2d73", body: "#2a1742",
+      strip: "#2a1742", ledStroke: "#140b20", text: "#f4ecff", kfill: "#1b1029", kstroke: "#e3d4ff",
+      knobs: [[36, 78, 42, 70], [60, 78, 54, 70], [84, 78, 84, 69]],
+    },
+    delay: {
+      label: "DELAY", gid: "pedDelay", top: "#f0932b", bot: "#8e4a0b", body: "#4a2606",
+      strip: "#4a2606", ledStroke: "#231203", text: "#fff3e0", kfill: "#2b1806", kstroke: "#ffd9a8",
+      knobs: [[36, 78, 36, 69], [60, 78, 66, 70], [84, 78, 78, 70]],
+    },
+  };
+
+  function pedalSvg(name, cls) {
+    const d = PEDAL_DEFS[name];
+    if (!d) return "";
+    const knobs = d.knobs
+      .map(([cx, cy, x2, y2]) =>
+        `<circle cx="${cx}" cy="${cy}" r="12" fill="${d.kfill}" stroke="${d.kstroke}" stroke-width="2"/>` +
+        `<line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="${d.kstroke}" stroke-width="2" stroke-linecap="round"/>`
+      )
+      .join("");
+    return `<svg class="${cls || "pedal"}" viewBox="0 0 120 160" aria-hidden="true">
+      <defs><linearGradient id="${d.gid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${d.top}"/><stop offset="1" stop-color="${d.bot}"/>
+      </linearGradient></defs>
+      <rect x="8" y="8" width="104" height="144" rx="14" fill="url(#${d.gid})" stroke="${d.body}" stroke-width="3"/>
+      <rect x="18" y="18" width="84" height="26" rx="6" fill="${d.strip}" opacity="0.6"/>
+      <circle class="pedal-led" cx="28" cy="31" r="5" stroke="${d.ledStroke}" stroke-width="1.5"/>
+      <text x="64" y="36" text-anchor="middle" fill="${d.text}" font-size="12" font-family="sans-serif" letter-spacing="1">${d.label}</text>
+      ${knobs}
+      <circle class="pedal-switch" cx="60" cy="126" r="15" fill="#c7d0db" stroke="#4d5966" stroke-width="3"/>
+      <circle class="pedal-switch" cx="60" cy="126" r="6" fill="#8b96a3"/>
+    </svg>`;
+  }
+
+  const CHAIN_KEY = "audiopi.fxchain";
+  function loadChain() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CHAIN_KEY) || "null");
+      if (Array.isArray(raw)) return raw.filter((n) => FX_ORDER.includes(n));
+    } catch (e) {
+      /* ignore */
+    }
+    return FX_ORDER.slice();
+  }
+  function saveChain() {
+    localStorage.setItem(CHAIN_KEY, JSON.stringify(fxChain));
+  }
+  let fxChain = loadChain();
+
+  function makeFxWire(flip) {
+    const w = document.createElement("span");
+    w.className = "fx-wire";
+    const d = flip ? "M2 18 C 12 32, 32 4, 42 18" : "M2 18 C 12 4, 32 32, 42 18";
+    w.innerHTML = `<svg viewBox="0 0 44 36" aria-hidden="true"><path d="${d}"/></svg>`;
+    return w;
+  }
+
+  function makeFxJack(text) {
+    const j = document.createElement("span");
+    j.className = "fx-jack";
+    j.textContent = text;
+    return j;
+  }
+
+  function makePedalButton(name) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "fx-btn";
+    btn.id = "fx" + name.charAt(0).toUpperCase() + name.slice(1);
+    btn.dataset.effect = name;
+    btn.title = `${FX_NAMES[name]} — клик: вкл/выкл, кнопка на педали: настройки`;
+    btn.setAttribute("aria-label", FX_NAMES[name]);
+    btn.innerHTML = pedalSvg(name);
+    btn.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest(".pedal-switch")) {
+        openFxDialog(name);
+        return;
+      }
+      const next = !fxState(name).active;
+      const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
+      send({ type: "set", name: settingName, value: next ? "1" : "0" });
+    });
+    return btn;
+  }
+
+  function renderFxChain() {
+    const chain = el.fxChain;
+    if (!chain) return;
+    chain.textContent = "";
+    chain.append(makeFxJack("IN"));
+    fxChain.forEach((name, i) => {
+      chain.append(makeFxWire(i % 2 === 0));
+      chain.append(makePedalButton(name));
+    });
+    chain.append(makeFxWire(fxChain.length % 2 === 0));
+    chain.append(makeFxJack("OUT"));
+    const add = document.createElement("button");
+    add.type = "button";
+    add.id = "fxAddBtn";
+    add.className = "fx-add-btn";
+    add.title = "Библиотека педалей";
+    add.textContent = "+";
+    add.addEventListener("click", openFxLibrary);
+    chain.append(add);
+    renderFxButtons();
+  }
+
+  function openFxLibrary() {
+    if (!el.fxLibrary) return;
+    renderFxLibrary();
+    el.fxLibrary.showModal();
+  }
+
+  function renderFxLibrary() {
+    if (!el.fxLibraryBody) return;
+    el.fxLibraryBody.textContent = "";
+    for (const name of FX_ORDER) {
+      const inChain = fxChain.includes(name);
+      const row = document.createElement("div");
+      row.className = "fx-lib-item";
+      const pic = document.createElement("div");
+      pic.className = "fx-lib-pic" + (inChain ? " in-chain" : "");
+      pic.innerHTML = pedalSvg(name, "pedal-mini");
+      const info = document.createElement("div");
+      info.className = "fx-lib-info";
+      const nm = document.createElement("div");
+      nm.className = "fx-lib-name";
+      nm.textContent = FX_NAMES[name];
+      const src = document.createElement("div");
+      src.className = "fx-lib-src";
+      src.textContent = FX_SOURCE[name];
+      info.append(nm, src);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = inChain ? "Убрать" : "Добавить";
+      btn.addEventListener("click", () => {
+        if (inChain) removeFromChain(name);
+        else addToChain(name);
+        renderFxLibrary();
+      });
+      row.append(pic, info, btn);
+      el.fxLibraryBody.append(row);
+    }
+  }
+
+  function addToChain(name) {
+    if (!fxChain.includes(name)) {
+      fxChain.push(name);
+      saveChain();
+      renderFxChain();
+    }
+  }
+
+  function removeFromChain(name) {
+    fxChain = fxChain.filter((n) => n !== name);
+    saveChain();
+    renderFxChain();
+    const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
+    send({ type: "set", name: settingName, value: "0" });
   }
 
   function bindFxButton(btn, name) {
@@ -581,9 +761,7 @@
     });
   }
 
-  bindFxButton(el.fxReverb, "reverb");
-  bindFxButton(el.fxChorus, "chorus");
-  bindFxButton(el.fxDelay, "delay");
+  renderFxChain();
 
   // MIDI bind rows: master gain and preset next/prev
   const bindRows = [
