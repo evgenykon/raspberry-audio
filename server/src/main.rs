@@ -1159,6 +1159,14 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
             l.metronome = !l.metronome;
             l.metro_gen += 1;
         }
+        "metronome_on" | "metronome_off" => {
+            let mut l = app.looper.lock().unwrap();
+            let on = cmd == "metronome_on";
+            if l.metronome != on {
+                l.metronome = on;
+                l.metro_gen += 1;
+            }
+        }
         "bpm_up" | "bpm_down" => {
             let mut l = app.looper.lock().unwrap();
             let d = if cmd == "bpm_up" { 5.0 } else { -5.0 };
@@ -1204,11 +1212,16 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 tokio::spawn(loop_playback(app2, gen));
             }
         }
-        "mute" => {
+        "mute" | "mute_on" | "mute_off" => {
             let (gen, playing) = {
                 let mut l = app.looper.lock().unwrap();
                 let ch = (l.chan as usize).min(15);
-                l.muted[ch] = !l.muted[ch];
+                let new_val = match cmd {
+                    "mute_on" => true,
+                    "mute_off" => false,
+                    _ => !l.muted[ch],
+                };
+                l.muted[ch] = new_val;
                 l.generation += 1;
                 (l.generation, l.mode == LoopMode::Playing)
             };
@@ -1410,9 +1423,19 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
             toggle_effect(app, effect).await;
         }
     } else if let Some(action) = target.strip_prefix("loop:") {
-        // кнопка/педаль шлёт 127 на нажатие и 0 на отпускание — реагируем только на 127
-        let pressed = if kind == "cc" { value >= 120 } else { true };
-        if pressed {
+        if kind == "cc" {
+            // абсолютная логика для переключателей (метроном, мьют): 127 = вкл, 0 = выкл;
+            // остальные действия (кнопки/транспорт) срабатывают только по 127 (нажатие)
+            if action == "metronome" || action == "mute" {
+                if value >= 120 {
+                    looper_action(app, &format!("{action}_on")).await;
+                } else if value <= 8 {
+                    looper_action(app, &format!("{action}_off")).await;
+                }
+            } else if value >= 120 {
+                looper_action(app, action).await;
+            }
+        } else {
             looper_action(app, action).await;
         }
     } else if target == "act:preset_next" || target == "act:preset_prev" {
