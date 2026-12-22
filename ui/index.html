@@ -7,12 +7,6 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body data-page="main">
-  <header>
-    <h1>raspberry-audio</h1>
-    <div id="status" class="status off">нет соединения</div>
-    <a class="icon-btn" href="settings.html" title="Настройки" aria-label="Настройки">⚙</a>
-  </header>
-
   <main class="play-col">
     <div class="center-col">
       <section class="panel piano-panel">
@@ -55,9 +49,13 @@
             <div class="vu-bar"><div id="vuR" class="vu-fill"></div></div>
           </div>
         </div>
-        <output id="gainValue" class="vslider-value">0.50</output>
+        <div class="volume-value-row">
+          <output id="gainValue" class="vslider-value">0.50</output>
+          <span id="status" class="status-dot off" title="нет соединения"></span>
+        </div>
         <div class="volume-midi-row">
           <button type="button" id="gainBindBtn" class="gear-btn" title="Назначить MIDI-кнопку/ручку громкости">⚙</button>
+          <a class="icon-btn" href="settings.html" title="Настройки" aria-label="Настройки">⚙</a>
         </div>
         <div class="midi-bind-row" id="gainBindRow" hidden>
           <span id="gainBindValue" class="midi-bind-value">—</span>

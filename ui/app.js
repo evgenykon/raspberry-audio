@@ -65,8 +65,9 @@
 
   function setStatus(text, ok) {
     if (!el.status) return;
-    el.status.textContent = text;
-    el.status.className = "status " + (ok ? "on" : "off");
+    el.status.className = "status-dot " + (ok ? "on" : "off");
+    el.status.title = text;
+    el.status.setAttribute("aria-label", text);
   }
 
   function showError(text) {

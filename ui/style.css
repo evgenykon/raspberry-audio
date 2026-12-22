@@ -139,6 +139,43 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   margin-top: 8px;
 }
 
+.status-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #555;
+  flex: none;
+}
+
+.status-dot.on {
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+
+.status-dot.off {
+  background: #ff6b6b;
+  box-shadow: 0 0 6px rgba(255, 107, 107, 0.7);
+}
+
+.volume-value-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.volume-midi-row {
+  gap: 6px;
+}
+
+.volume-midi-row .icon-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+
 .signal-btn {
   padding: 4px 3px;
   font-size: 9px;
