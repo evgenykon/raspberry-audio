@@ -158,6 +158,12 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 .midi-tag { color: var(--muted); flex: none; }
 .midi-bind-value { flex: 1; font-variant-numeric: tabular-nums; color: var(--accent); min-width: 30px; }
 
+.volume-midi-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+
 .midi-bind-row button {
   padding: 4px 8px;
   border-radius: 6px;

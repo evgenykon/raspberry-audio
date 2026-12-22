@@ -32,6 +32,7 @@
     gainBindValue: $("gainBindValue"),
     gainBindBtn: $("gainBindBtn"),
     gainBindClear: $("gainBindClear"),
+    gainBindRow: $("gainBindRow"),
     nextBindValue: $("nextBindValue"),
     nextBindBtn: $("nextBindBtn"),
     nextBindClear: $("nextBindClear"),
@@ -621,8 +622,18 @@
     ["act:preset_prev", 0, 127, el.prevBindBtn, el.prevBindClear],
   ];
   for (const [target, min, max, btn, clear] of bindRows) {
-    if (btn) btn.addEventListener("click", () => send({ type: "learn", target, min, max }));
-    if (clear) clear.addEventListener("click", () => send({ type: "unbind", target }));
+    if (btn) btn.addEventListener("click", () => {
+      // gear by the gain value reveals the binding label and starts learn
+      if (el.gainBindRow && target === "param:gain") {
+        el.gainBindRow.hidden = !el.gainBindRow.hidden;
+        if (el.gainBindRow.hidden) return;
+      }
+      send({ type: "learn", target, min, max });
+    });
+    if (clear) clear.addEventListener("click", () => {
+      send({ type: "unbind", target });
+      if (el.gainBindRow && target === "param:gain") el.gainBindRow.hidden = true;
+    });
   }
 
   if (el.loadFont && el.fontPath) {
