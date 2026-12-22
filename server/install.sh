@@ -28,7 +28,8 @@ rm -f "$tmp"
 echo "==> systemd unit"
 install -m644 "$SCRIPT_DIR/audio-server.service" /etc/systemd/system/audio-server.service
 systemctl daemon-reload
-systemctl enable --now audio-server.service
+systemctl enable audio-server.service
+systemctl restart audio-server.service
 sleep 1
 systemctl --no-pager --lines=3 status audio-server.service || true
 curl -fsS http://127.0.0.1:3000/healthz && echo
