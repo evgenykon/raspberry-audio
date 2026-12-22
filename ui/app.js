@@ -23,6 +23,11 @@
     fxDialog: $("fxDialog"),
     fxDialogTitle: $("fxDialogTitle"),
     fxDialogBody: $("fxDialogBody"),
+    sigReset: $("sigReset"),
+    sigAllNotesOff: $("sigAllNotesOff"),
+    sigAllSoundOff: $("sigAllSoundOff"),
+    sigResetCtl: $("sigResetCtl"),
+    sigSustainOff: $("sigSustainOff"),
     // settings page
     channelSelect: $("channelSelect"),
     fonts: $("fonts"),
@@ -531,6 +536,36 @@
     clearPiano();
   });
   if (el.refresh) el.refresh.addEventListener("click", () => send({ type: "refresh" }));
+
+  // MIDI control-signal buttons (stuck notes, panic, sustain)
+  if (el.sigReset) {
+    el.sigReset.addEventListener("click", () => {
+      send({ type: "reset" });
+      clearPiano();
+    });
+  }
+  if (el.sigAllNotesOff) {
+    el.sigAllNotesOff.addEventListener("click", () => {
+      send({ type: "cc_all", ctrl: 123, value: 0 });
+      clearPiano();
+    });
+  }
+  if (el.sigAllSoundOff) {
+    el.sigAllSoundOff.addEventListener("click", () => {
+      send({ type: "cc_all", ctrl: 120, value: 0 });
+      clearPiano();
+    });
+  }
+  if (el.sigResetCtl) {
+    el.sigResetCtl.addEventListener("click", () => {
+      send({ type: "cc_all", ctrl: 121, value: 0 });
+    });
+  }
+  if (el.sigSustainOff) {
+    el.sigSustainOff.addEventListener("click", () => {
+      send({ type: "cc_all", ctrl: 64, value: 0 });
+    });
+  }
 
   buildPiano();
   connect();

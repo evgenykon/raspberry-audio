@@ -407,6 +407,21 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
         "reset" => {
             fluid_cmd(&app.fluid_addr, "reset").await?;
         }
+        "cc" => {
+            let chan = msg.get("chan").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ctrl = msg.get("ctrl").and_then(|v| v.as_u64()).unwrap_or(0);
+            let value = msg.get("value").and_then(|v| v.as_u64()).unwrap_or(0);
+            fluid_cmd(&app.fluid_addr, &format!("cc {chan} {ctrl} {value}")).await?;
+        }
+        "cc_all" => {
+            // broadcast a controller change to all 16 MIDI channels in one socket round
+            let ctrl = msg.get("ctrl").and_then(|v| v.as_u64()).unwrap_or(0);
+            let value = msg.get("value").and_then(|v| v.as_u64()).unwrap_or(0);
+            let cmds: Vec<String> = (0..16)
+                .map(|ch| format!("cc {ch} {ctrl} {value}"))
+                .collect();
+            fluid_multi(&app.fluid_addr, &cmds).await?;
+        }
         "learn" => {
             let effect = msg
                 .get("effect")

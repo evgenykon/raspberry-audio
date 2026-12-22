@@ -71,6 +71,22 @@
           </button>
         </div>
       </section>
+
+      <section class="panel signals-panel">
+        <h2>Сигналы</h2>
+        <div class="signals">
+          <button type="button" id="sigReset" class="signal-btn signal-warn"
+                  title="FluidSynth reset: снять все ноты и сбросить контроллеры">⟲ Reset</button>
+          <button type="button" id="sigAllNotesOff" class="signal-btn"
+                  title="CC 123 — All Notes Off (все каналы)">Ноты выкл</button>
+          <button type="button" id="sigAllSoundOff" class="signal-btn"
+                  title="CC 120 — All Sound Off (мгновенная тишина)">Звук стоп</button>
+          <button type="button" id="sigResetCtl" class="signal-btn"
+                  title="CC 121 — Reset All Controllers">Сброс CC</button>
+          <button type="button" id="sigSustainOff" class="signal-btn"
+                  title="CC 64 = 0 — отпустить сустейн-педаль">Педаль off</button>
+        </div>
+      </section>
       <div id="error" class="error" hidden></div>
     </aside>
   </main>
