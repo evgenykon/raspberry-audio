@@ -716,8 +716,10 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
             apply_param(app, setting, v).await;
         }
     } else if let Some(effect) = target.strip_prefix("fx:") {
-        let pressed = if kind == "cc" { value >= 64 } else { true };
-        if pressed {
+        if kind == "cc" {
+            // абсолютная логика: 127 (≥64) = вкл, 0 (<64) = выкл, как просил пользователь
+            set_effect(app, effect, value >= 64).await;
+        } else {
             toggle_effect(app, effect).await;
         }
     } else if target == "act:preset_next" || target == "act:preset_prev" {
@@ -792,6 +794,23 @@ async fn change_preset(app: &Arc<App>, next: bool, chan: u8) {
         &format!("select {chan} {} {} {}", p.font, p.bank, p.prog),
     )
     .await;
+    broadcast_state(app).await;
+}
+
+async fn set_effect(app: &Arc<App>, effect: &str, on: bool) {
+    match effect {
+        "delay" => {
+            app.delay.set("active", if on { 1.0 } else { 0.0 });
+        }
+        "reverb" | "chorus" => {
+            fluid_send(
+                &app.fluid_addr,
+                &format!("set synth.{effect}.active {}", if on { 1 } else { 0 }),
+            )
+            .await;
+        }
+        _ => return,
+    }
     broadcast_state(app).await;
 }
 
