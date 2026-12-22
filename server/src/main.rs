@@ -303,6 +303,8 @@ struct LooperState {
     length_ms: u32,
     chan: u8,
     rec_start: Option<Instant>,
+    /// смещение старта записи от ближайшей точки сетки метронома (мс)
+    rec_phase: u32,
     generation: u64,
     /// темп (BPM) и метроном; при включённом метрономе луп синхронизируется и квантуется
     bpm: f32,
@@ -319,6 +321,7 @@ impl Default for LooperState {
             length_ms: 0,
             chan: 0,
             rec_start: None,
+            rec_phase: 0,
             generation: 0,
             bpm: 120.0,
             metronome: false,
@@ -379,6 +382,8 @@ struct App {
     looper: StdMutex<LooperState>,
     /// последнее принятое значение param-CC: "cc:target" -> value (фильтр дребезга ручек)
     last_param: StdMutex<HashMap<String, u8>>,
+    /// метроном-якорь: (момент последней доли, bpm, номер доли) — общая сетка для лупера
+    metro_anchor: StdMutex<Option<(Instant, f32, u32)>>,
 }
 
 /// Send one command to the FluidSynth shell and read the response until the
@@ -1114,11 +1119,12 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 if l.mode == LoopMode::Recording {
                     let raw = l
                         .rec_start
-                        .map(|s| s.elapsed().as_millis() as u32)
+                        .map(|s| s.elapsed().as_millis() as u32 + l.rec_phase)
                         .unwrap_or(1000)
                         .max(200);
                     finish_loop_length(&mut l, raw);
                     l.rec_start = None;
+                    l.rec_phase = 0;
                     l.mode = if l.has_events() {
                         LoopMode::Playing
                     } else {
@@ -1132,7 +1138,19 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                     if !l.has_events() {
                         l.length_ms = 0;
                     }
-                    l.rec_start = Some(Instant::now());
+                    let now = Instant::now();
+                    l.rec_phase = 0;
+                    if l.metronome {
+                        let anchor = *app.metro_anchor.lock().unwrap();
+                        if let Some((t_beat, bpm, _)) = anchor {
+                            let step = Duration::from_millis(quant_step_ms(l.bpm.max(bpm)) as u64).as_millis() as u64;
+                            if step > 0 {
+                                let since = now.saturating_duration_since(t_beat).as_millis() as u64;
+                                l.rec_phase = (since % step) as u32;
+                            }
+                        }
+                    }
+                    l.rec_start = Some(now);
                     l.mode = LoopMode::Recording;
                     l.generation += 1;
                     // овердаб: другие дорожки продолжают играть, пока пишется новая
@@ -1141,8 +1159,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 }
             };
             if playing {
-                let app2 = app.clone();
-                tokio::spawn(loop_playback(app2, play_gen));
+                spawn_playback_aligned(app, play_gen).await;
             }
         }
         "stop" => {
@@ -1150,11 +1167,12 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
             if l.mode == LoopMode::Recording {
                 let raw = l
                     .rec_start
-                    .map(|s| s.elapsed().as_millis() as u32)
+                    .map(|s| s.elapsed().as_millis() as u32 + l.rec_phase)
                     .unwrap_or(1000)
                     .max(200);
                 finish_loop_length(&mut l, raw);
                 l.rec_start = None;
+                l.rec_phase = 0;
             }
             l.mode = LoopMode::Idle;
             l.generation += 1;
@@ -1195,8 +1213,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 }
             };
             if ok {
-                let app2 = app.clone();
-                tokio::spawn(loop_playback(app2, gen));
+                spawn_playback_aligned(app, gen).await;
             }
         }
         "clear" => {
@@ -1213,8 +1230,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 (l.generation, l.mode == LoopMode::Playing)
             };
             if playing {
-                let app2 = app.clone();
-                tokio::spawn(loop_playback(app2, gen));
+                spawn_playback_aligned(app, gen).await;
             }
         }
         "mute" | "mute_on" | "mute_off" => {
@@ -1231,8 +1247,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 (l.generation, l.mode == LoopMode::Playing)
             };
             if playing {
-                let app2 = app.clone();
-                tokio::spawn(loop_playback(app2, gen));
+                spawn_playback_aligned(app, gen).await;
             }
         }
         "chan_next" | "chan_prev" => {
@@ -1251,7 +1266,8 @@ fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
     let mut l = app.looper.lock().unwrap();
     if l.mode == LoopMode::Recording {
         if let Some(start) = l.rec_start {
-            let mut t_ms = start.elapsed().as_millis() as u32;
+            // время считаем от точки сетки (origin), а не от момента нажатия «запись»
+            let mut t_ms = start.elapsed().as_millis() as u32 + l.rec_phase;
             if l.metronome {
                 t_ms = quantize_ms(t_ms, quant_step_ms(l.bpm));
             }
@@ -1280,6 +1296,7 @@ async fn metronome_loop(app: Arc<App>) {
             seen_gen = gen;
             next_beat = None;
             beat_no = 0;
+            *app.metro_anchor.lock().unwrap() = None;
         }
         if !on {
             tokio::time::sleep(Duration::from_millis(80)).await;
@@ -1296,6 +1313,9 @@ async fn metronome_loop(app: Arc<App>) {
                 tokio::time::sleep(Duration::from_millis(40)).await;
                 fluid_send(&a.fluid_addr, "noteoff 9 37").await;
             });
+            // якорь сетки: момент фактической отправки клика (а не расчётный nb),
+            // чтобы дорожки лупера ложились ровно в клики метронома
+            *app.metro_anchor.lock().unwrap() = Some((Instant::now(), bpm, beat_no));
             let _ = app.tx.send(json!({ "type": "beat", "beat": beat_no }).to_string());
             beat_no += 1;
             next_beat = Some(nb + period);
@@ -1325,6 +1345,40 @@ async fn loop_wait(app: &Arc<App>, start: Instant, until: Duration, length: u32,
             return false;
         }
     }
+}
+
+/// Старт воспроизведения с привязкой к сетке метронома: при включённом метрономе
+/// ждём начала следующего такта, чтобы t=0 петли совпал с долей клика.
+async fn spawn_playback_aligned(app: &Arc<App>, gen: u64) {
+    let wait = {
+        let anchor = *app.metro_anchor.lock().unwrap();
+        let l = app.looper.lock().unwrap();
+        if l.metronome {
+            match anchor {
+                Some((t_beat, bpm, beat_no)) => {
+                    let period = Duration::from_millis((60000.0 / bpm.clamp(30.0, 300.0)) as u64);
+                    // ближайшая граница такта (каждые 4 доли) строго в будущем
+                    let now = Instant::now();
+                    let elapsed = now.saturating_duration_since(t_beat);
+                    let beats_from_beat = (elapsed.as_secs_f64() * 1000.0 / period.as_millis() as f64).floor() as u32;
+                    let cur_no = beat_no + beats_from_beat;
+                    let to_next = 4 - (cur_no % 4);
+                    let next_bar = t_beat + period * (beats_from_beat + to_next);
+                    Some(next_bar.saturating_duration_since(now))
+                }
+                None => None,
+            }
+        } else {
+            None
+        }
+    };
+    if let Some(d) = wait {
+        if d > Duration::from_millis(5) && d < Duration::from_millis(5000) {
+            tokio::time::sleep(d).await;
+        }
+    }
+    let app2 = app.clone();
+    tokio::spawn(loop_playback(app2, gen));
 }
 
 async fn loop_playback(app: Arc<App>, gen: u64) {
@@ -1853,6 +1907,7 @@ async fn main() {
         }),
         zones: StdMutex::new(Vec::new()),
         looper: StdMutex::new(LooperState::default()),
+        metro_anchor: StdMutex::new(None),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
