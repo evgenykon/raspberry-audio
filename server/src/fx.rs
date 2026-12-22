@@ -14,6 +14,7 @@ pub const DSP_EFFECTS: &[&str] = &[
     "filter",
     "eq",
     "compressor",
+    "limiter",
     "flanger",
     "phaser",
     "tremolo",
@@ -38,6 +39,11 @@ pub fn param_spec(effect: &str) -> &'static [(&'static str, f32, f32, f32)] {
             ("threshold", 0.5, 0.0, 1.0),
             ("ratio", 4.0, 1.0, 10.0),
             ("makeup", 0.3, 0.0, 1.0),
+        ],
+        "limiter" => &[
+            ("threshold", 0.7, 0.0, 1.0),
+            ("release", 0.2, 0.01, 1.0),
+            ("makeup", 0.2, 0.0, 1.0),
         ],
         "flanger" => &[
             ("rate", 0.3, 0.05, 2.0),
@@ -111,6 +117,7 @@ pub struct Snap {
     flt: (bool, f32, f32),
     eq: (bool, f32, f32, f32),
     comp: (bool, f32, f32, f32),
+    lim: (bool, f32, f32, f32),
     flanger: (bool, f32, f32, f32),
     phaser: (bool, f32, f32, f32),
     trem: (bool, f32, f32),
@@ -145,6 +152,7 @@ impl Snap {
                 "filter" if s.flt.0 => steps.push(5),
                 "eq" if s.eq.0 => steps.push(6),
                 "compressor" if s.comp.0 => steps.push(7),
+                "limiter" if s.lim.0 => steps.push(14),
                 "flanger" if s.flanger.0 => steps.push(8),
                 "phaser" if s.phaser.0 => steps.push(9),
                 "tremolo" if s.trem.0 => steps.push(10),
@@ -204,6 +212,12 @@ impl Snap {
                 get(fx, "compressor", "threshold"),
                 get(fx, "compressor", "ratio"),
                 get(fx, "compressor", "makeup"),
+            ),
+            lim: (
+                on(fx, "limiter"),
+                get(fx, "limiter", "threshold"),
+                get(fx, "limiter", "release"),
+                get(fx, "limiter", "makeup"),
             ),
             flanger: (
                 on(fx, "flanger"),
@@ -266,6 +280,8 @@ pub struct Dsp {
     ph_ring: f32,
     bc_hold: [f32; 2],
     bc_cnt: u32,
+    lim_env: f32,
+    lim_gain: f32,
     dl: Vec<f32>,
     dr: Vec<f32>,
     dw: usize,
@@ -296,6 +312,8 @@ impl Dsp {
             ph_ring: 0.0,
             bc_hold: [0.0; 2],
             bc_cnt: 0,
+            lim_env: 0.0,
+            lim_gain: 1.0,
             dl: vec![0.0; DELAY_LEN],
             dr: vec![0.0; DELAY_LEN],
             dw: 0,
@@ -475,6 +493,28 @@ impl Dsp {
                     let m = p.crush.3;
                     l = l * (1.0 - m) + self.bc_hold[0] * m;
                     r = r * (1.0 - m) + self.bc_hold[1] * m;
+                }
+                // limiter: мягкий пиковый лимитер (быстрая атака, плавное восстановление)
+                14 => {
+                    let th_db = -30.0 + p.lim.1 * 30.0;
+                    let th = 10f32.powf(th_db / 20.0);
+                    let rel = (p.lim.2.max(0.01) * SR).max(2.0);
+                    let makeup = 1.0 + p.lim.3 * 2.0;
+                    let peak = l.abs().max(r.abs());
+                    if peak > self.lim_env {
+                        self.lim_env = peak;
+                    } else {
+                        self.lim_env += (peak - self.lim_env) / rel;
+                    }
+                    let target = if self.lim_env > th { th / self.lim_env } else { 1.0 };
+                    if target < self.lim_gain {
+                        self.lim_gain += (target - self.lim_gain) * 0.35;
+                    } else {
+                        self.lim_gain += (target - self.lim_gain) / rel.max(2.0);
+                    }
+                    let g = self.lim_gain * makeup;
+                    l *= g;
+                    r *= g;
                 }
                 // delay (echo) — на своём месте в цепи
                 13 => {

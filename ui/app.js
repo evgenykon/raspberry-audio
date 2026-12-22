@@ -335,6 +335,14 @@
         { key: "makeup", setting: "compressor.makeup", label: "Компенсация", min: 0, max: 1, step: 0.01 },
       ],
     },
+    limiter: {
+      title: "Лимитер",
+      params: [
+        { key: "threshold", setting: "limiter.threshold", label: "Порог", min: 0, max: 1, step: 0.01 },
+        { key: "release", setting: "limiter.release", label: "Восстановление, с", min: 0.01, max: 1, step: 0.01 },
+        { key: "makeup", setting: "limiter.makeup", label: "Компенсация", min: 0, max: 1, step: 0.01 },
+      ],
+    },
     flanger: {
       title: "Фленджер",
       params: [
@@ -389,7 +397,7 @@
   const FX_ORDER = [
     "reverb", "chorus", "delay",
     "overdrive", "amp", "cabinet", "wah", "filter", "eq",
-    "compressor", "flanger", "phaser", "tremolo", "ringmod", "bitcrush",
+    "compressor", "limiter", "flanger", "phaser", "tremolo", "ringmod", "bitcrush",
   ];
   const FX_NAMES = {
     reverb: "Реверберация",
@@ -402,6 +410,7 @@
     filter: "Фильтр",
     eq: "Эквалайзер",
     compressor: "Компрессор",
+    limiter: "Лимитер",
     flanger: "Фленджер",
     phaser: "Фейзер",
     tremolo: "Тремоло",
@@ -419,6 +428,7 @@
     filter: "DSP · фильтр",
     eq: "DSP · эквалайзер",
     compressor: "DSP · компрессор",
+    limiter: "DSP · лимитер",
     flanger: "DSP · фленджер",
     phaser: "DSP · фейзер",
     tremolo: "DSP · тремоло",
@@ -468,6 +478,10 @@
     compressor: {
       label: "COMP", gid: "pedComp", top: "#3aa6a6", bot: "#114444", body: "#0a2a2a",
       strip: "#0a2a2a", ledStroke: "#041414", text: "#e6ffff", kfill: "#061a1a", kstroke: "#aeeaea",
+    },
+    limiter: {
+      label: "LIMIT", gid: "pedLim", top: "#9aa7b8", bot: "#2b3644", body: "#1b232e",
+      strip: "#1b232e", ledStroke: "#0b1117", text: "#f0f5fb", kfill: "#141a22", kstroke: "#dbe6f2",
     },
     flanger: {
       label: "FLANGER", gid: "pedFlg", top: "#c85bbf", bot: "#5a1f57", body: "#3a1438",
