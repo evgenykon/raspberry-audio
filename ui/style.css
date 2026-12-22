@@ -718,6 +718,27 @@ output { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 38px; t
 .zone-bar:hover { filter: brightness(1.1); }
 .zone-bar.editing { outline: 2px solid #fff; outline-offset: -2px; }
 
+.zone-name {
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zone-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+  background: rgba(0, 0, 0, 0.22);
+  touch-action: none;
+}
+
+.zone-handle.left { left: 0; border-radius: 6px 0 0 6px; }
+.zone-handle.right { right: 0; border-radius: 0 6px 6px 0; }
+.zone-handle:hover { background: rgba(255, 255, 255, 0.4); }
+
 .zone-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .zone-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; }
 .zone-lbl { font-size: 12px; color: var(--muted); }

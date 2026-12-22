@@ -826,6 +826,42 @@
   const ZONE_COLORS = ["#4aa8ff", "#7dffa1", "#ffd166", "#ff8a65", "#c792ea", "#4dd0e1", "#f06292", "#aed581", "#ffb74d", "#9575cd"];
   let zones = loadZones();
   let editingZone = null;
+  let zoneDrag = null;
+
+  function zoneFromX(clientX) {
+    const r = el.zoneStrip.getBoundingClientRect();
+    const rel = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    return Math.min(119, Math.max(24, 24 + Math.floor(rel * 96)));
+  }
+
+  function startZoneDrag(ev, index, side) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    zoneDrag = { index, side };
+    editingZone = index;
+    window.addEventListener("pointermove", onZoneDragMove);
+    window.addEventListener("pointerup", onZoneDragEnd);
+  }
+
+  function onZoneDragMove(ev) {
+    if (!zoneDrag) return;
+    const z = zones[zoneDrag.index];
+    if (!z) return;
+    const n = zoneFromX(ev.clientX);
+    if (zoneDrag.side === "left") z.low = Math.min(n, z.high);
+    else z.high = Math.max(n, z.low);
+    renderZones();
+  }
+
+  function onZoneDragEnd() {
+    window.removeEventListener("pointermove", onZoneDragMove);
+    window.removeEventListener("pointerup", onZoneDragEnd);
+    if (zoneDrag) {
+      zoneDrag = null;
+      saveZones();
+      renderZones();
+    }
+  }
 
   function loadZones() {
     try {
@@ -873,8 +909,19 @@
           bar.style.left = ((z.low - 24) / 96) * 100 + "%";
           bar.style.width = ((z.high - z.low + 1) / 96) * 100 + "%";
           bar.style.background = zoneColor(i);
-          bar.textContent = zonePresetName(z);
           bar.title = `${noteName(z.low)}–${noteName(z.high)} · Ch ${z.chan + 1}`;
+          const hl = document.createElement("span");
+          hl.className = "zone-handle left";
+          hl.title = "Потянуть границу";
+          hl.addEventListener("pointerdown", (ev) => startZoneDrag(ev, i, "left"));
+          const hr = document.createElement("span");
+          hr.className = "zone-handle right";
+          hr.title = "Потянуть границу";
+          hr.addEventListener("pointerdown", (ev) => startZoneDrag(ev, i, "right"));
+          const txt = document.createElement("span");
+          txt.className = "zone-name";
+          txt.textContent = zonePresetName(z);
+          bar.append(hl, txt, hr);
           bar.addEventListener("click", () => {
             editingZone = i;
             renderZones();
@@ -1003,6 +1050,10 @@
       }
       zones.push({ low, high, chan });
       editingZone = zones.length - 1;
+      // новая группа получает инструмент, выбранный основным (тулбар / selectedChan)
+      const mainName = zonePresetName({ chan: selectedChan });
+      const pr = ((synth && synth.presets) || []).find((p) => p.name === mainName);
+      if (pr) send({ type: "select", chan, font: pr.font, bank: pr.bank, prog: pr.prog });
       saveZones();
       renderZones();
     });
