@@ -46,6 +46,7 @@ main {
 }
 
 main.three-col { grid-template-columns: 300px minmax(0, 1fr) 220px; }
+main.rail-only { grid-template-columns: minmax(0, 1fr) 260px; }
 main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1100px; margin: 0 auto; }
 
 @media (max-width: 1100px) {
@@ -53,7 +54,7 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 }
 
 @media (max-width: 1000px) {
-  main.three-col, main.settings-grid { grid-template-columns: 1fr; }
+  main.three-col, main.rail-only, main.settings-grid { grid-template-columns: 1fr; }
 }
 
 .rail { display: flex; flex-direction: column; gap: 16px; }
