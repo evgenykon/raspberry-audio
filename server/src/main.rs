@@ -874,6 +874,21 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
 
     let mut stdout = rec.stdout.take().ok_or("no arecord stdout")?;
     let mut stdin = play.stdin.take().ok_or("no aplay stdin")?;
+
+    // открыть ALSA-миксеры на максимум (PCM + softvol-буст из /etc/asound.conf);
+    // softvol-контрол создаётся только при первом открытии устройства, поэтому ждём
+    let boost = std::env::var("AUDIO_BOOST").unwrap_or_else(|_| "75%".to_string());
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let _ = Command::new("amixer")
+            .args(["-c", "0", "sset", "PCM", "100%"])
+            .output()
+            .await;
+        let _ = Command::new("amixer")
+            .args(["-c", "0", "sset", "AudioPiBoost", &boost])
+            .output()
+            .await;
+    });
     let mut buf = vec![0u8; 4096]; // 1024 stereo frames ≈ 21 ms
     let mut out_buf = vec![0u8; 4096];
     let mut last_sent = Instant::now() - Duration::from_millis(100);

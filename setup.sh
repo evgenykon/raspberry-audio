@@ -48,6 +48,9 @@ echo "==> ALSA loopback module (for the VU meter bridge)"
 install -Dm644 "$SCRIPT_DIR/systemd/snd-aloop.conf" /etc/modules-load.d/snd-aloop.conf
 modprobe snd-aloop || true
 
+echo "==> ALSA softvol output (AudioPiBoost)"
+install -Dm644 "$SCRIPT_DIR/alsa/asound.conf" /etc/asound.conf
+
 systemctl daemon-reload
 udevadm control --reload
 systemctl enable --now fluidsynth.service
