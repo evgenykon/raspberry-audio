@@ -21,35 +21,13 @@
   </div>
 
   <main class="play-col">
-    <section class="panel piano-panel">
-      <div class="piano-head">
-        <h2>Клавиатура</h2>
-        <div id="midiSignals" class="midi-signals" aria-live="polite"></div>
-      </div>
-      <div id="piano" class="piano"></div>
-    </section>
-
-    <aside class="rail">
-      <section class="panel volume-panel">
-        <h2>Громкость</h2>
-        <div class="volume-body">
-          <div class="vslider">
-            <input id="gain" type="range" min="0" max="5" step="0.05" value="0.5"
-                   aria-label="Громкость" />
-          </div>
-          <div class="vu" title="Уровень сигнала (L / R)">
-            <div class="vu-bar"><div id="vuL" class="vu-fill"></div></div>
-            <div class="vu-bar"><div id="vuR" class="vu-fill"></div></div>
-          </div>
+    <div class="center-col">
+      <section class="panel piano-panel">
+        <div class="piano-head">
+          <h2>Клавиатура</h2>
+          <div id="midiSignals" class="midi-signals" aria-live="polite"></div>
         </div>
-        <output id="gainValue" class="vslider-value">0.50</output>
-        <div class="volume-midi-row">
-          <button type="button" id="gainBindBtn" class="gear-btn" title="Назначить MIDI-кнопку/ручку громкости">⚙</button>
-        </div>
-        <div class="midi-bind-row" id="gainBindRow" hidden>
-          <span id="gainBindValue" class="midi-bind-value">—</span>
-          <button type="button" id="gainBindClear" class="gear-btn" title="Снять привязку">×</button>
-        </div>
+        <div id="piano" class="piano"></div>
       </section>
 
       <section class="panel effects-panel">
@@ -79,6 +57,30 @@
               <path d="M20 16h1M17.5 19h1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
           </button>
+        </div>
+      </section>
+    </div>
+
+    <aside class="rail">
+      <section class="panel volume-panel">
+        <h2>Громкость</h2>
+        <div class="volume-body">
+          <div class="vslider">
+            <input id="gain" type="range" min="0" max="5" step="0.05" value="0.5"
+                   aria-label="Громкость" />
+          </div>
+          <div class="vu" title="Уровень сигнала (L / R)">
+            <div class="vu-bar"><div id="vuL" class="vu-fill"></div></div>
+            <div class="vu-bar"><div id="vuR" class="vu-fill"></div></div>
+          </div>
+        </div>
+        <output id="gainValue" class="vslider-value">0.50</output>
+        <div class="volume-midi-row">
+          <button type="button" id="gainBindBtn" class="gear-btn" title="Назначить MIDI-кнопку/ручку громкости">⚙</button>
+        </div>
+        <div class="midi-bind-row" id="gainBindRow" hidden>
+          <span id="gainBindValue" class="midi-bind-value">—</span>
+          <button type="button" id="gainBindClear" class="gear-btn" title="Снять привязку">×</button>
         </div>
       </section>
 
