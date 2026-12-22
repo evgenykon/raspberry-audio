@@ -705,7 +705,7 @@
     localStorage.setItem(PRESETS_KEY, JSON.stringify(fxPresets));
   }
 
-  function renderPresetSelect() {
+  function renderFxPresetSelect() {
     const sel = el.fxPresetSelect;
     if (!sel) return;
     const cur = sel.value;
@@ -753,7 +753,7 @@
     if (idx >= 0) fxPresets[idx] = preset;
     else fxPresets.push(preset);
     saveFxPresets();
-    renderPresetSelect();
+    renderFxPresetSelect();
     if (el.fxPresetSelect) el.fxPresetSelect.value = preset.name;
   }
 
@@ -785,7 +785,7 @@
       if (!name) return;
       fxPresets = fxPresets.filter((p) => p.name !== name);
       saveFxPresets();
-      renderPresetSelect();
+      renderFxPresetSelect();
     });
   }
   if (el.fxPresetSelect) {
@@ -1158,7 +1158,7 @@
   }
 
   renderFxChain();
-  renderPresetSelect();
+  renderFxPresetSelect();
 
   // MIDI bind rows: master gain and preset next/prev
   const bindRows = [
