@@ -24,8 +24,8 @@
         </div>
       </section>
 
-      <section class="panel effects-panel">
-        <div class="fx-head">
+      <section class="panel acc-panel effects-panel" data-acc="effects">
+        <div class="fx-head acc-head">
           <h2>Эффекты</h2>
           <div class="fx-presets">
             <select id="fxPresetSelect" title="Пресеты эффектов"></select>
@@ -33,7 +33,25 @@
             <button type="button" id="fxPresetDelete" class="gear-btn" title="Удалить выбранный пресет">✕</button>
           </div>
         </div>
-        <div class="fx-chain" id="fxChain"></div>
+        <div class="acc-body">
+          <div class="fx-chain" id="fxChain"></div>
+        </div>
+      </section>
+
+      <section class="panel acc-panel looper-panel collapsed" data-acc="looper">
+        <div class="fx-head acc-head">
+          <h2>Лупер</h2>
+          <span id="loopStatus" class="looper-status">—</span>
+        </div>
+        <div class="acc-body">
+          <div class="looper-controls">
+            <button type="button" id="loopRec" class="signal-btn" title="Запись: начать / остановить и зациклить">● Запись</button>
+            <button type="button" id="loopPlay" class="signal-btn" title="Воспроизведение петли">▶ Играть</button>
+            <button type="button" id="loopStop" class="signal-btn" title="Стоп">■ Стоп</button>
+            <button type="button" id="loopClear" class="signal-btn" title="Очистить петлю">Очистить</button>
+            <select id="loopChan" title="Канал, на который играет луп"></select>
+          </div>
+        </div>
       </section>
     </div>
 

@@ -30,6 +30,12 @@
     fxDialog: $("fxDialog"),
     fxDialogTitle: $("fxDialogTitle"),
     fxDialogBody: $("fxDialogBody"),
+    loopRec: $("loopRec"),
+    loopPlay: $("loopPlay"),
+    loopStop: $("loopStop"),
+    loopClear: $("loopClear"),
+    loopChan: $("loopChan"),
+    loopStatus: $("loopStatus"),
     sigReset: $("sigReset"),
     sigAllNotesOff: $("sigAllNotesOff"),
     sigAllSoundOff: $("sigAllSoundOff"),
@@ -153,6 +159,7 @@
     renderFxDialog();
     renderBindRows();
     if (el.zoneStrip) renderZones();
+    renderLooper();
   }
 
   function renderBindRows() {
@@ -822,6 +829,70 @@
     });
   }
 
+  // ---- аккордеон панелей «Эффекты» / «Лупер» ----
+  const accPanels = [...document.querySelectorAll(".acc-panel")];
+  function setAccordion(openName) {
+    for (const p of accPanels) p.classList.toggle("collapsed", p.dataset.acc !== openName);
+    localStorage.setItem("audiopi.acc", openName);
+  }
+  for (const p of accPanels) {
+    const head = p.querySelector(".acc-head");
+    if (!head) continue;
+    head.addEventListener("click", (ev) => {
+      if (ev.target.closest && ev.target.closest("select,button,a,input")) return;
+      if (p.classList.contains("collapsed")) setAccordion(p.dataset.acc);
+    });
+  }
+  {
+    const savedAcc = localStorage.getItem("audiopi.acc");
+    if (savedAcc && accPanels.some((p) => p.dataset.acc === savedAcc)) setAccordion(savedAcc);
+  }
+
+  // ---- MIDI-лупер ----
+  function loopCmd(cmd, value) {
+    const msg = { type: "looper", cmd };
+    if (value !== undefined) msg.value = value;
+    send(msg);
+  }
+
+  function initLooper() {
+    if (el.loopChan) {
+      for (let c = 0; c < 16; c++) {
+        const o = document.createElement("option");
+        o.value = String(c);
+        o.textContent = "Ch " + (c + 1);
+        el.loopChan.append(o);
+      }
+      el.loopChan.addEventListener("change", () => loopCmd("chan", Number(el.loopChan.value)));
+    }
+    if (el.loopRec) el.loopRec.addEventListener("click", () => loopCmd("record"));
+    if (el.loopPlay) {
+      el.loopPlay.addEventListener("click", () => {
+        if (synth && synth.looper && synth.looper.mode === "playing") loopCmd("stop");
+        else loopCmd("play");
+      });
+    }
+    if (el.loopStop) el.loopStop.addEventListener("click", () => loopCmd("stop"));
+    if (el.loopClear) el.loopClear.addEventListener("click", () => loopCmd("clear"));
+  }
+
+  function renderLooper() {
+    if (!el.loopStatus || !synth || !synth.looper) return;
+    const l = synth.looper;
+    if (el.loopChan && document.activeElement !== el.loopChan) el.loopChan.value = String(l.chan);
+    if (el.loopRec) el.loopRec.classList.toggle("rec-on", l.mode === "recording");
+    if (el.loopPlay) el.loopPlay.classList.toggle("play-on", l.mode === "playing");
+    if (l.mode === "recording") {
+      el.loopStatus.textContent = `● запись… ${l.events} событий`;
+    } else if (l.mode === "playing") {
+      el.loopStatus.textContent = `▶ петля ${(l.length_ms / 1000).toFixed(1)} с · ${l.events} событий`;
+    } else if (l.events) {
+      el.loopStatus.textContent = `■ стоп · петля ${(l.length_ms / 1000).toFixed(1)} с · ${l.events} событий`;
+    } else {
+      el.loopStatus.textContent = "—";
+    }
+  }
+
   // ---- группы клавиш (зоны): разноцветные полосы под клавиатурой ----
   const ZONES_KEY = "audiopi.zones";
   const ZONE_COLORS = ["#4aa8ff", "#7dffa1", "#ffd166", "#ff8a65", "#c792ea", "#4dd0e1", "#f06292", "#aed581", "#ffb74d", "#9575cd"];
@@ -1471,6 +1542,8 @@
 
   renderFxChain();
   renderFxPresetSelect();
+  initLooper();
+  renderLooper();
 
   // MIDI bind rows: master gain and preset next/prev
   const bindRows = [

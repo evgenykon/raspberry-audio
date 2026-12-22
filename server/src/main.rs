@@ -159,6 +159,15 @@ struct SynthState {
     channels: Vec<Channel>,
     bindings: HashMap<String, String>,
     learning: Option<String>,
+    looper: LooperView,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+struct LooperView {
+    mode: String,
+    length_ms: u32,
+    events: usize,
+    chan: u8,
 }
 
 /// A hardware MIDI button ("cc:64") or key ("note:60") bound to a control.
@@ -235,6 +244,44 @@ struct Zone {
     shift: i8,
 }
 
+/// MIDI-лупер: запоминает ноты/CC с клавиатуры и зацикливает их воспроизведение.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum LoopMode {
+    Idle,
+    Recording,
+    Playing,
+}
+
+#[derive(Clone, Debug)]
+struct LoopEvent {
+    t_ms: u32,
+    on: bool, // true=noteon/false=noteoff
+    key: u8,
+    vel: u8,
+}
+
+struct LooperState {
+    mode: LoopMode,
+    events: Vec<LoopEvent>,
+    length_ms: u32,
+    chan: u8,
+    rec_start: Option<Instant>,
+    generation: u64,
+}
+
+impl Default for LooperState {
+    fn default() -> Self {
+        Self {
+            mode: LoopMode::Idle,
+            events: Vec::new(),
+            length_ms: 0,
+            chan: 0,
+            rec_start: None,
+            generation: 0,
+        }
+    }
+}
+
 struct App {
     fluid_addr: String,
     tx: broadcast::Sender<String>,
@@ -247,6 +294,8 @@ struct App {
     chain: StdMutex<Vec<String>>,
     /// зоны клавиатуры (пусто = обычная игра на канале 0)
     zones: StdMutex<Vec<Zone>>,
+    /// MIDI-лупер
+    looper: StdMutex<LooperState>,
     /// последнее принятое значение param-CC: "cc:target" -> value (фильтр дребезга ручек)
     last_param: StdMutex<HashMap<String, u8>>,
 }
@@ -424,6 +473,20 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
         .collect();
     st.learning = b.learning.clone();
     st.settings.fx = app.fx.lock().unwrap().clone();
+    {
+        let l = app.looper.lock().unwrap();
+        st.looper = LooperView {
+            mode: match l.mode {
+                LoopMode::Idle => "idle",
+                LoopMode::Recording => "recording",
+                LoopMode::Playing => "playing",
+            }
+            .to_string(),
+            length_ms: l.length_ms,
+            events: l.events.len(),
+            chan: l.chan,
+        };
+    }
 }
 
 async fn broadcast_state(app: &Arc<App>) {
@@ -606,6 +669,89 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             fluid_cmd(&app.fluid_addr, &format!("unload {id}")).await?;
         }
         "refresh" => {}
+        "looper" => {
+            // MIDI-лупер: {"type":"looper","cmd":"record|stop|play|clear|chan","value":0..15}
+            let cmd = msg.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
+            match cmd {
+                "record" => {
+                    let (play_gen, playing) = {
+                        let mut l = app.looper.lock().unwrap();
+                        if l.mode == LoopMode::Recording {
+                            l.length_ms = l
+                                .rec_start
+                                .map(|s| s.elapsed().as_millis() as u32)
+                                .unwrap_or(1000)
+                                .max(200);
+                            l.rec_start = None;
+                            l.mode = if l.events.is_empty() {
+                                LoopMode::Idle
+                            } else {
+                                LoopMode::Playing
+                            };
+                            l.generation += 1;
+                            (l.generation, l.mode == LoopMode::Playing)
+                        } else {
+                            l.events.clear();
+                            l.length_ms = 0;
+                            l.rec_start = Some(Instant::now());
+                            l.mode = LoopMode::Recording;
+                            l.generation += 1;
+                            (0, false)
+                        }
+                    };
+                    if playing {
+                        let app2 = app.clone();
+                        tokio::spawn(loop_playback(app2, play_gen));
+                    }
+                }
+                "stop" => {
+                    let mut l = app.looper.lock().unwrap();
+                    if l.mode == LoopMode::Recording {
+                        l.length_ms = l
+                            .rec_start
+                            .map(|s| s.elapsed().as_millis() as u32)
+                            .unwrap_or(1000)
+                            .max(200);
+                        l.rec_start = None;
+                    }
+                    l.mode = LoopMode::Idle;
+                    l.generation += 1;
+                }
+                "play" => {
+                    let (gen, ok) = {
+                        let mut l = app.looper.lock().unwrap();
+                        if l.events.is_empty() {
+                            (0, false)
+                        } else {
+                            l.mode = LoopMode::Playing;
+                            l.generation += 1;
+                            (l.generation, true)
+                        }
+                    };
+                    if ok {
+                        let app2 = app.clone();
+                        tokio::spawn(loop_playback(app2, gen));
+                    }
+                }
+                "clear" => {
+                    let mut l = app.looper.lock().unwrap();
+                    l.events.clear();
+                    l.length_ms = 0;
+                    l.mode = LoopMode::Idle;
+                    l.rec_start = None;
+                    l.generation += 1;
+                }
+                "chan" => {
+                    let ch = msg
+                        .get("value")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0)
+                        .clamp(0, 15) as u8;
+                    app.looper.lock().unwrap().chan = ch;
+                }
+                _ => return Err(format!("looper: unknown cmd {cmd}")),
+            }
+        }
         "zones" => {
             // зоны клавиатуры: {"type":"zones","zones":[{"low":24,"high":47,"chan":1},...]}
             let arr = msg
@@ -837,6 +983,7 @@ async fn monitor_port(app: Arc<App>, port: String) {
                 handle_midi_trigger(&app, "note", key, chan, vel).await;
             }
             forward_zone_note(&app, on, key, vel).await;
+            looper_record(&app, on, key, vel);
         } else if let Some((chan, ctrl, value)) = parse_cc_line(&line) {
             // дедбенд ±1 для ручек (param-CC): дребезг потенциометра не должен
             // ни показываться в UI, ни менять громкость/параметры
@@ -893,6 +1040,71 @@ async fn forward_zone_note(app: &Arc<App>, on: bool, key: u8, vel: u8) {
         fluid_send(&app.fluid_addr, &format!("noteon {chan} {k} {vel}")).await;
     } else {
         fluid_send(&app.fluid_addr, &format!("noteoff {chan} {k}")).await;
+    }
+}
+
+/// Запись события в луп, пока идёт запись.
+fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
+    let mut l = app.looper.lock().unwrap();
+    if l.mode == LoopMode::Recording {
+        if let Some(start) = l.rec_start {
+            let t_ms = start.elapsed().as_millis() as u32;
+            l.events.push(LoopEvent {
+                t_ms,
+                on,
+                key,
+                vel,
+            });
+        }
+    }
+}
+
+/// Фоновая отдача лупа: гоняет события по кругу, пока режим Playing и та же генерация.
+async fn loop_playback(app: Arc<App>, gen: u64) {
+    loop {
+        let (events, length, chan) = {
+            let l = app.looper.lock().unwrap();
+            if l.mode != LoopMode::Playing || l.generation != gen {
+                return;
+            }
+            (l.events.clone(), l.length_ms.max(200), l.chan)
+        };
+        if events.is_empty() {
+            return;
+        }
+        let start = Instant::now();
+        for ev in &events {
+            let target = Duration::from_millis(ev.t_ms as u64);
+            let now = start.elapsed();
+            if target > now {
+                tokio::time::sleep(target - now).await;
+            }
+            {
+                let l = app.looper.lock().unwrap();
+                if l.mode != LoopMode::Playing || l.generation != gen {
+                    return;
+                }
+            }
+            let cmd = if ev.on {
+                format!("noteon {chan} {} {}", ev.key, ev.vel)
+            } else {
+                format!("noteoff {chan} {}", ev.key)
+            };
+            fluid_send(&app.fluid_addr, &cmd).await;
+        }
+        let len = Duration::from_millis(length as u64);
+        loop {
+            let now = start.elapsed();
+            if now >= len {
+                break;
+            }
+            let chunk = (len - now).min(Duration::from_millis(40));
+            tokio::time::sleep(chunk).await;
+            let l = app.looper.lock().unwrap();
+            if l.mode != LoopMode::Playing || l.generation != gen {
+                return;
+            }
+        }
     }
 }
 
@@ -1349,6 +1561,7 @@ async fn main() {
             v
         }),
         zones: StdMutex::new(Vec::new()),
+        looper: StdMutex::new(LooperState::default()),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
