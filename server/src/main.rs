@@ -352,8 +352,10 @@ fn quantize_ms(t: u32, step: u32) -> u32 {
 fn finish_loop_length(l: &mut LooperState, raw_ms: u32) {
     let old_len = l.length_ms;
     let new_len = if l.metronome {
-        let bar = (60000.0 / l.bpm.clamp(30.0, 300.0) * 4.0) as u32;
-        let bars = ((raw_ms as f32 / bar as f32).round()).max(1.0) as u32;
+        let bar = (60000.0 / l.bpm.clamp(30.0, 300.0) * 4.0).max(1.0) as u32;
+        // ровный счёт: длина петли кратна 4 тактам (4, 8, 12, 16 ...)
+        let raw_bars = ((raw_ms as f32 / bar as f32).round()).max(1.0) as u32;
+        let bars = (((raw_bars + 2) / 4) * 4).max(4);
         bars * bar
     } else {
         raw_ms.max(200)
