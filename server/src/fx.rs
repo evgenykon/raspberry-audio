@@ -116,11 +116,57 @@ pub struct Snap {
     trem: (bool, f32, f32),
     ring: (bool, f32, f32),
     crush: (bool, f32, f32, f32),
+    /// активные шаги в порядке цепи (1..12 — DSP-эффекты, 13 — delay)
+    steps: Vec<u8>,
+    delay_len: usize,
+    delay_fb: f32,
+    delay_mix: f32,
 }
 
 impl Snap {
+    /// Порядок обработки задаётся цепью из UI (reverb/chorus живут в FluidSynth
+    /// и всегда идут до моста, поэтому в steps не попадают).
+    pub fn build(
+        fx: &FxBank,
+        order: &[String],
+        delay_on: bool,
+        delay_len: usize,
+        delay_fb: f32,
+        delay_mix: f32,
+    ) -> Self {
+        let mut s = Self::from(fx);
+        let mut steps = Vec::new();
+        for name in order {
+            match name.as_str() {
+                "overdrive" if s.od.0 => steps.push(1),
+                "amp" if s.amp.0 => steps.push(2),
+                "cabinet" if s.cab.0 => steps.push(3),
+                "wah" if s.wah.0 => steps.push(4),
+                "filter" if s.flt.0 => steps.push(5),
+                "eq" if s.eq.0 => steps.push(6),
+                "compressor" if s.comp.0 => steps.push(7),
+                "flanger" if s.flanger.0 => steps.push(8),
+                "phaser" if s.phaser.0 => steps.push(9),
+                "tremolo" if s.trem.0 => steps.push(10),
+                "ringmod" if s.ring.0 => steps.push(11),
+                "bitcrush" if s.crush.0 => steps.push(12),
+                "delay" if delay_on => steps.push(13),
+                _ => {}
+            }
+        }
+        s.steps = steps;
+        s.delay_len = delay_len;
+        s.delay_fb = delay_fb;
+        s.delay_mix = delay_mix;
+        s
+    }
+
     pub fn from(fx: &FxBank) -> Self {
         Snap {
+            steps: Vec::new(),
+            delay_len: 14400,
+            delay_fb: 0.35,
+            delay_mix: 0.35,
             od: (
                 on(fx, "overdrive"),
                 get(fx, "overdrive", "drive"),
@@ -193,6 +239,7 @@ impl Snap {
 
 const SR: f32 = 48000.0;
 const FL_LEN: usize = 4096;
+const DELAY_LEN: usize = 65536;
 
 /// Stateful DSP chain. `process` is called per stereo sample.
 pub struct Dsp {
@@ -219,6 +266,9 @@ pub struct Dsp {
     ph_ring: f32,
     bc_hold: [f32; 2],
     bc_cnt: u32,
+    dl: Vec<f32>,
+    dr: Vec<f32>,
+    dw: usize,
 }
 
 impl Dsp {
@@ -246,6 +296,9 @@ impl Dsp {
             ph_ring: 0.0,
             bc_hold: [0.0; 2],
             bc_cnt: 0,
+            dl: vec![0.0; DELAY_LEN],
+            dr: vec![0.0; DELAY_LEN],
+            dw: 0,
         }
     }
 
@@ -265,165 +318,181 @@ impl Dsp {
     }
 
     pub fn process(&mut self, mut l: f32, mut r: f32, p: &Snap) -> (f32, f32) {
-        // overdrive
-        if p.od.0 {
-            let g = 1.0 + p.od.1 * 24.0;
-            let norm = g.tanh().max(0.001);
-            l = ((l * g).tanh() / norm) * p.od.2;
-            r = ((r * g).tanh() / norm) * p.od.2;
-        }
-        // amp (pre gain + saturation + tone lowpass)
-        if p.amp.0 {
-            let g = 1.0 + p.amp.1 * 12.0;
-            let fc = 800.0 + p.amp.2 * 4500.0;
-            l = Self::lp1(&mut self.amp_lp[0], (l * g).tanh() * 0.85, fc) * p.amp.3;
-            r = Self::lp1(&mut self.amp_lp[1], (r * g).tanh() * 0.85, fc) * p.amp.3;
-        }
-        // cabinet: HP ~100 Hz + 2-pole LP, body = low shelf, presence = cutoff
-        if p.cab.0 {
-            let fc = 1500.0 + p.cab.2 * 4000.0;
-            for (i, x) in [l, r].iter().enumerate() {
-                let hp = *x - Self::lp1(&mut self.cab_hp[i], *x, 110.0);
-                let y1 = Self::lp1(&mut self.cab_lp_mut(i, 0), hp, fc);
-                let y2 = Self::lp1(&mut self.cab_lp_mut(i, 1), y1, fc);
-                let low = Self::lp1(&mut self.cab_hp[i], y2, 300.0);
-                let out = y2 + low * (p.cab.1 - 0.5) * 1.2;
-                if i == 0 {
-                    l = out;
-                } else {
-                    r = out;
+        for &step in &p.steps {
+            match step {
+                // overdrive
+                1 => {
+                    let g = 1.0 + p.od.1 * 24.0;
+                    let norm = g.tanh().max(0.001);
+                    l = ((l * g).tanh() / norm) * p.od.2;
+                    r = ((r * g).tanh() / norm) * p.od.2;
                 }
-            }
-        }
-        // auto-wah: envelope follower drives an SVF
-        if p.wah.0 {
-            let x = (l.abs() + r.abs()) * 0.5;
-            self.wah_env += 0.002 * (x - self.wah_env);
-            let env = (self.wah_env * (4.0 + p.wah.1 * 24.0)).min(1.0);
-            let cutoff = 300.0 + env * 2200.0;
-            l = Self::svf(&mut self.wah_l, l, cutoff, 0.35 + p.wah.2 * 0.6);
-            r = Self::svf(&mut self.wah_r, r, cutoff, 0.35 + p.wah.2 * 0.6);
-        }
-        // filter (lowpass)
-        if p.flt.0 {
-            l = Self::svf(&mut self.svf_l, l, p.flt.1, p.flt.2);
-            r = Self::svf(&mut self.svf_r, r, p.flt.1, p.flt.2);
-        }
-        // 3-band EQ (neutral at 1.0)
-        if p.eq.0 {
-            let (gl, gm, gh) = (p.eq.1, p.eq.2, p.eq.3);
-            for (i, x) in [l, r].iter().enumerate() {
-                let st = if i == 0 {
-                    &mut self.eq_l
-                } else {
-                    &mut self.eq_r
-                };
-                let low = Self::lp1(&mut st[0], *x, 250.0);
-                let rest = *x - low;
-                let mid = Self::lp1(&mut st[1], rest, 4000.0);
-                let high = rest - mid;
-                let y = low * gl + mid * gm + high * gh;
-                if i == 0 {
-                    l = y;
-                } else {
-                    r = y;
+                // amp: pre gain + saturation + tone lowpass
+                2 => {
+                    let g = 1.0 + p.amp.1 * 12.0;
+                    let fc = 800.0 + p.amp.2 * 4500.0;
+                    l = Self::lp1(&mut self.amp_lp[0], (l * g).tanh() * 0.85, fc) * p.amp.3;
+                    r = Self::lp1(&mut self.amp_lp[1], (r * g).tanh() * 0.85, fc) * p.amp.3;
                 }
-            }
-        }
-        // compressor
-        if p.comp.0 {
-            let th_db = -40.0 + p.comp.1 * 40.0;
-            let th = 10f32.powf(th_db / 20.0);
-            let ratio = p.comp.2.max(1.0);
-            let makeup = 1.0 + p.comp.3 * 3.0;
-            for (i, x) in [l, r].iter().enumerate() {
-                let a = x.abs();
-                let coef = if a > self.comp_env[i] { 0.01 } else { 0.0004 };
-                self.comp_env[i] += coef * (a - self.comp_env[i]);
-                let env = self.comp_env[i].max(1e-5);
-                let g = if env > th {
-                    (th + (env - th) / ratio) / env
-                } else {
-                    1.0
-                };
-                let y = x * g * makeup;
-                if i == 0 {
-                    l = y;
-                } else {
-                    r = y;
+                // cabinet: HP ~110 Hz + 2-pole LP, body = low shelf, presence = cutoff
+                3 => {
+                    let fc = 1500.0 + p.cab.2 * 4000.0;
+                    for (i, x) in [l, r].iter().enumerate() {
+                        let hp = *x - Self::lp1(&mut self.cab_hp[i], *x, 110.0);
+                        let y1 = Self::lp1(&mut self.cab_lp_mut(i, 0), hp, fc);
+                        let y2 = Self::lp1(&mut self.cab_lp_mut(i, 1), y1, fc);
+                        let low = Self::lp1(&mut self.cab_hp[i], y2, 300.0);
+                        let out = y2 + low * (p.cab.1 - 0.5) * 1.2;
+                        if i == 0 {
+                            l = out;
+                        } else {
+                            r = out;
+                        }
+                    }
                 }
-            }
-        }
-        // flanger: modulated short delay with feedback
-        if p.flanger.0 {
-            self.ph_fl = (self.ph_fl + p.flanger.1 / SR) % 1.0;
-            let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.ph_fl).sin();
-            let delay_samp = (0.0005 + lfo * p.flanger.2 * 0.007) * SR;
-            let d = delay_samp.max(1.0) as usize;
-            let rl = (self.fl_w + FL_LEN - d) % FL_LEN;
-            let fb = p.flanger.3;
-            let dl = self.fl_l[rl];
-            let dr = self.fl_r[rl];
-            self.fl_l[self.fl_w] = l + dl * fb;
-            self.fl_r[self.fl_w] = r + dr * fb;
-            self.fl_w = (self.fl_w + 1) % FL_LEN;
-            l = l * 0.7 + dl * 0.7;
-            r = r * 0.7 + dr * 0.7;
-        }
-        // phaser: 4 cascaded allpass stages with LFO-modulated coefficient
-        if p.phaser.0 {
-            self.ph_ph = (self.ph_ph + p.phaser.1 / SR) % 1.0;
-            let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.ph_ph).sin();
-            let fc = 300.0 + lfo * p.phaser.2 * 1800.0;
-            let w = (std::f32::consts::PI * fc / SR).tan();
-            let a = (1.0 - w) / (1.0 + w);
-            let fb = p.phaser.3;
-            for (ch, x) in [l, r].iter().enumerate() {
-                let mut y = *x + self.ph_fb[ch] * fb;
-                for s in 0..4 {
-                    let z = self.ap[ch][s];
-                    let out = -a * y + z;
-                    self.ap[ch][s] = y + a * out;
-                    y = out;
+                // auto-wah: envelope follower drives an SVF
+                4 => {
+                    let x = (l.abs() + r.abs()) * 0.5;
+                    self.wah_env += 0.002 * (x - self.wah_env);
+                    let env = (self.wah_env * (4.0 + p.wah.1 * 24.0)).min(1.0);
+                    let cutoff = 300.0 + env * 2200.0;
+                    l = Self::svf(&mut self.wah_l, l, cutoff, 0.35 + p.wah.2 * 0.6);
+                    r = Self::svf(&mut self.wah_r, r, cutoff, 0.35 + p.wah.2 * 0.6);
                 }
-                self.ph_fb[ch] = y.clamp(-1.0, 1.0);
-                if ch == 0 {
-                    l = *x * 0.5 + y * 0.5;
-                } else {
-                    r = *x * 0.5 + y * 0.5;
+                // filter (lowpass)
+                5 => {
+                    l = Self::svf(&mut self.svf_l, l, p.flt.1, p.flt.2);
+                    r = Self::svf(&mut self.svf_r, r, p.flt.1, p.flt.2);
                 }
+                // 3-band EQ (neutral at 1.0)
+                6 => {
+                    let (gl, gm, gh) = (p.eq.1, p.eq.2, p.eq.3);
+                    for (i, x) in [l, r].iter().enumerate() {
+                        let st = if i == 0 { &mut self.eq_l } else { &mut self.eq_r };
+                        let low = Self::lp1(&mut st[0], *x, 250.0);
+                        let rest = *x - low;
+                        let mid = Self::lp1(&mut st[1], rest, 4000.0);
+                        let high = rest - mid;
+                        let y = low * gl + mid * gm + high * gh;
+                        if i == 0 {
+                            l = y;
+                        } else {
+                            r = y;
+                        }
+                    }
+                }
+                // compressor
+                7 => {
+                    let th_db = -40.0 + p.comp.1 * 40.0;
+                    let th = 10f32.powf(th_db / 20.0);
+                    let ratio = p.comp.2.max(1.0);
+                    let makeup = 1.0 + p.comp.3 * 3.0;
+                    for (i, x) in [l, r].iter().enumerate() {
+                        let a = x.abs();
+                        let coef = if a > self.comp_env[i] { 0.01 } else { 0.0004 };
+                        self.comp_env[i] += coef * (a - self.comp_env[i]);
+                        let env = self.comp_env[i].max(1e-5);
+                        let g = if env > th {
+                            (th + (env - th) / ratio) / env
+                        } else {
+                            1.0
+                        };
+                        let y = x * g * makeup;
+                        if i == 0 {
+                            l = y;
+                        } else {
+                            r = y;
+                        }
+                    }
+                }
+                // flanger: modulated short delay with feedback
+                8 => {
+                    self.ph_fl = (self.ph_fl + p.flanger.1 / SR) % 1.0;
+                    let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.ph_fl).sin();
+                    let delay_samp = (0.0005 + lfo * p.flanger.2 * 0.007) * SR;
+                    let d = delay_samp.max(1.0) as usize;
+                    let rl = (self.fl_w + FL_LEN - d) % FL_LEN;
+                    let fb = p.flanger.3;
+                    let dl = self.fl_l[rl];
+                    let dr = self.fl_r[rl];
+                    self.fl_l[self.fl_w] = l + dl * fb;
+                    self.fl_r[self.fl_w] = r + dr * fb;
+                    self.fl_w = (self.fl_w + 1) % FL_LEN;
+                    l = l * 0.7 + dl * 0.7;
+                    r = r * 0.7 + dr * 0.7;
+                }
+                // phaser: 4 cascaded allpass stages with LFO-modulated coefficient
+                9 => {
+                    self.ph_ph = (self.ph_ph + p.phaser.1 / SR) % 1.0;
+                    let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.ph_ph).sin();
+                    let fc = 300.0 + lfo * p.phaser.2 * 1800.0;
+                    let w = (std::f32::consts::PI * fc / SR).tan();
+                    let a = (1.0 - w) / (1.0 + w);
+                    let fb = p.phaser.3;
+                    for (ch, x) in [l, r].iter().enumerate() {
+                        let mut y = *x + self.ph_fb[ch] * fb;
+                        for s in 0..4 {
+                            let z = self.ap[ch][s];
+                            let out = -a * y + z;
+                            self.ap[ch][s] = y + a * out;
+                            y = out;
+                        }
+                        self.ph_fb[ch] = y.clamp(-1.0, 1.0);
+                        if ch == 0 {
+                            l = *x * 0.5 + y * 0.5;
+                        } else {
+                            r = *x * 0.5 + y * 0.5;
+                        }
+                    }
+                }
+                // tremolo
+                10 => {
+                    self.ph_trem = (self.ph_trem + p.trem.1 / SR) % 1.0;
+                    let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.ph_trem).sin();
+                    let g = 1.0 - p.trem.2 * (1.0 - lfo);
+                    l *= g;
+                    r *= g;
+                }
+                // ring modulator
+                11 => {
+                    self.ph_ring = (self.ph_ring + p.ring.1 / SR) % 1.0;
+                    let c = (2.0 * std::f32::consts::PI * self.ph_ring).sin();
+                    let m = p.ring.2;
+                    l = l * (1.0 - m) + l * c * m;
+                    r = r * (1.0 - m) + r * c * m;
+                }
+                // bitcrusher (sample & hold + quantisation)
+                12 => {
+                    let ds = p.crush.2.max(1.0) as u32;
+                    let bits = p.crush.1.clamp(2.0, 16.0);
+                    let levels = 2f32.powf(bits - 1.0);
+                    self.bc_cnt += 1;
+                    if self.bc_cnt >= ds {
+                        self.bc_cnt = 0;
+                        self.bc_hold[0] = (l * levels).round() / levels;
+                        self.bc_hold[1] = (r * levels).round() / levels;
+                    }
+                    let m = p.crush.3;
+                    l = l * (1.0 - m) + self.bc_hold[0] * m;
+                    r = r * (1.0 - m) + self.bc_hold[1] * m;
+                }
+                // delay (echo) — на своём месте в цепи
+                13 => {
+                    let len = DELAY_LEN;
+                    let d = p.delay_len.clamp(1, len - 1);
+                    let rl = (self.dw + len - d) % len;
+                    let dl = self.dl[rl];
+                    let dr = self.dr[rl];
+                    let ol = l + dl * p.delay_mix;
+                    let or = r + dr * p.delay_mix;
+                    self.dl[self.dw] = l + dl * p.delay_fb;
+                    self.dr[self.dw] = r + dr * p.delay_fb;
+                    self.dw = (self.dw + 1) % len;
+                    l = ol;
+                    r = or;
+                }
+                _ => {}
             }
-        }
-        // tremolo
-        if p.trem.0 {
-            self.ph_trem = (self.ph_trem + p.trem.1 / SR) % 1.0;
-            let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.ph_trem).sin();
-            let g = 1.0 - p.trem.2 * (1.0 - lfo);
-            l *= g;
-            r *= g;
-        }
-        // ring modulator
-        if p.ring.0 {
-            self.ph_ring = (self.ph_ring + p.ring.1 / SR) % 1.0;
-            let c = (2.0 * std::f32::consts::PI * self.ph_ring).sin();
-            let m = p.ring.2;
-            l = l * (1.0 - m) + l * c * m;
-            r = r * (1.0 - m) + r * c * m;
-        }
-        // bitcrusher (sample & hold + quantisation)
-        if p.crush.0 {
-            let ds = p.crush.2.max(1.0) as u32;
-            let bits = p.crush.1.clamp(2.0, 16.0);
-            let levels = 2f32.powf(bits - 1.0);
-            self.bc_cnt += 1;
-            if self.bc_cnt >= ds {
-                self.bc_cnt = 0;
-                self.bc_hold[0] = (l * levels).round() / levels;
-                self.bc_hold[1] = (r * levels).round() / levels;
-            }
-            let m = p.crush.3;
-            l = l * (1.0 - m) + self.bc_hold[0] * m;
-            r = r * (1.0 - m) + self.bc_hold[1] * m;
         }
         (l, r)
     }

@@ -88,6 +88,7 @@
       setStatus("подключено", true);
       showError(null);
       send({ type: "refresh" });
+      if (typeof sendChainOrder === "function") sendChainOrder();
     };
 
     ws.onmessage = (event) => {
@@ -523,6 +524,13 @@
   }
   function saveChain() {
     localStorage.setItem(CHAIN_KEY, JSON.stringify(fxChain));
+    sendChainOrder();
+  }
+
+  // порядок обработки в мосту (reverb/chorus живут в FluidSynth и всегда до моста)
+  function sendChainOrder() {
+    const order = fxChain.filter((n) => n !== "reverb" && n !== "chorus");
+    if (order.length) send({ type: "chain", order });
   }
   let fxChain = loadChain();
 

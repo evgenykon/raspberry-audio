@@ -232,6 +232,8 @@ struct App {
     bindings: StdMutex<Bindings>,
     /// DSP-эффекты моста (overdrive, amp, cab, wah, eq, ...)
     fx: Arc<StdMutex<FxBank>>,
+    /// порядок обработки в мосту (имена эффектов + "delay")
+    chain: StdMutex<Vec<String>>,
     /// последнее принятое значение param-CC: "cc:target" -> value (фильтр дребезга ручек)
     last_param: StdMutex<HashMap<String, u8>>,
 }
@@ -573,6 +575,24 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             fluid_cmd(&app.fluid_addr, &format!("unload {id}")).await?;
         }
         "refresh" => {}
+        "chain" => {
+            // порядок эффектов в мосту: {"type":"chain","order":["overdrive","delay",...]}
+            let arr = msg
+                .get("order")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let order: Vec<String> = arr
+                .iter()
+                .filter_map(|x| x.as_str())
+                .filter(|s| *s == "delay" || is_dsp_effect(s))
+                .map(|s| s.to_string())
+                .collect();
+            if order.is_empty() {
+                return Err("chain: empty order".to_string());
+            }
+            *app.chain.lock().unwrap() = order;
+        }
         other => return Err(format!("unknown command: {other}")),
     }
     Ok(())
@@ -1015,11 +1035,6 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
     let mut out_buf = vec![0u8; 2048];
     let mut last_sent = Instant::now() - Duration::from_millis(100);
 
-    // delay line (echo) implemented in-line; max 1200 ms at 48 kHz
-    const LINE_LEN: usize = 65536;
-    let mut line_l = vec![0.0f32; LINE_LEN];
-    let mut line_r = vec![0.0f32; LINE_LEN];
-    let mut w: usize = 0;
     let mut dsp = Dsp::new();
 
     loop {
@@ -1030,32 +1045,22 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
         let frames = n / 4;
         let delay_on = app.delay.active();
         let delay_samples = ((app.delay.time_ms() / 1000.0 * 48000.0).round() as usize)
-            .clamp(1, LINE_LEN - 1);
+            .clamp(1, 65535);
         let fb = app.delay.feedback();
         let mix = app.delay.mix();
-        let snap = Snap::from(&app.fx.lock().unwrap());
+        let snap = {
+            let fx = app.fx.lock().unwrap();
+            let order = app.chain.lock().unwrap().clone();
+            Snap::build(&fx, &order, delay_on, delay_samples, fb, mix)
+        };
 
         let mut peak_l: i32 = 0;
         let mut peak_r: i32 = 0;
 
         for i in 0..frames {
-            let mut l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as f32 / 32768.0;
-            let mut r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as f32 / 32768.0;
-            let (nl, nr) = dsp.process(l, r, &snap);
-            l = nl;
-            r = nr;
-            if delay_on {
-                let rl = (w + LINE_LEN - delay_samples) % LINE_LEN;
-                let dl = line_l[rl];
-                let dr = line_r[rl];
-                let ol = l + dl * mix;
-                let or = r + dr * mix;
-                line_l[w] = l + dl * fb;
-                line_r[w] = r + dr * fb;
-                w = (w + 1) % LINE_LEN;
-                l = ol;
-                r = or;
-            }
+            let l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as f32 / 32768.0;
+            let r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as f32 / 32768.0;
+            let (l, r) = dsp.process(l, r, &snap);
             let oi = (soft_limit(l * gain).clamp(-1.0, 1.0) * 32767.0) as i16;
             let oj = (soft_limit(r * gain).clamp(-1.0, 1.0) * 32767.0) as i16;
             out_buf[i * 4..i * 4 + 2].copy_from_slice(&oi.to_le_bytes());
@@ -1186,6 +1191,11 @@ async fn main() {
         }),
         last_param: StdMutex::new(HashMap::new()),
         fx: Arc::new(StdMutex::new(default_fx())),
+        chain: StdMutex::new({
+            let mut v: Vec<String> = fx::DSP_EFFECTS.iter().map(|s| s.to_string()).collect();
+            v.push("delay".to_string());
+            v
+        }),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
