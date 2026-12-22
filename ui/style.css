@@ -307,6 +307,7 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 }
 
 .fx-btn:hover .pedal { filter: saturate(0.8) brightness(0.9); }
+.fx-btn.dragging { opacity: 0.45; }
 
 .fx-btn.active .pedal {
   filter: saturate(1.15) brightness(1.05) drop-shadow(0 0 10px rgba(74, 168, 255, 0.55));

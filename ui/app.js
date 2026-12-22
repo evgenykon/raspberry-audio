@@ -541,15 +541,50 @@
     return j;
   }
 
+  function moveInChain(from, to) {
+    if (!fxChain.includes(from) || !fxChain.includes(to) || from === to) return;
+    fxChain = fxChain.filter((n) => n !== from);
+    const ti = fxChain.indexOf(to);
+    fxChain.splice(ti, 0, from);
+    saveChain();
+    renderFxChain();
+  }
+
+  function shiftInChain(name, delta) {
+    const i = fxChain.indexOf(name);
+    if (i < 0) return;
+    const j = i + delta;
+    if (j < 0 || j >= fxChain.length) return;
+    [fxChain[i], fxChain[j]] = [fxChain[j], fxChain[i]];
+    saveChain();
+    renderFxChain();
+  }
+
   function makePedalButton(name) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "fx-btn";
     btn.id = "fx" + name.charAt(0).toUpperCase() + name.slice(1);
     btn.dataset.effect = name;
-    btn.title = `${FX_NAMES[name]} — клик: вкл/выкл, кнопка на педали: настройки`;
+    btn.draggable = true;
+    btn.title = `${FX_NAMES[name]} — клик: вкл/выкл, кнопка на педали: настройки, перетащить: порядок`;
     btn.setAttribute("aria-label", FX_NAMES[name]);
     btn.innerHTML = pedalSvg(name);
+    btn.addEventListener("dragstart", (ev) => {
+      ev.dataTransfer.setData("text/plain", name);
+      ev.dataTransfer.effectAllowed = "move";
+      btn.classList.add("dragging");
+    });
+    btn.addEventListener("dragend", () => btn.classList.remove("dragging"));
+    btn.addEventListener("dragover", (ev) => {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "move";
+    });
+    btn.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      const from = ev.dataTransfer.getData("text/plain");
+      if (from && from !== name) moveInChain(from, name);
+    });
     btn.addEventListener("click", (ev) => {
       if (ev.target && ev.target.closest && ev.target.closest(".pedal-switch")) {
         openFxDialog(name);
@@ -665,6 +700,13 @@
 
   function openFxDialog(name) {
     if (!el.fxDialog) return;
+    fillFxDialog(name);
+    el.fxDialog.showModal();
+    renderFxDialog();
+  }
+
+  function fillFxDialog(name) {
+    if (!el.fxDialog) return;
     const def = FX_DEFS[name];
     fxDialogFor = name;
     el.fxDialogTitle.textContent = def.title;
@@ -751,8 +793,42 @@
     bindBox.append(bindTitle, bindRow, bindHint);
     el.fxDialogBody.append(bindBox);
 
-    el.fxDialog.showModal();
-    renderFxDialog();
+    // порядок педали в цепи (кнопки ◀ ▶; ещё можно перетаскивать педали в цепи)
+    if (fxChain.includes(name)) {
+      const ord = document.createElement("div");
+      ord.className = "fx-bind fx-order";
+      const t = document.createElement("div");
+      t.className = "fx-bind-title";
+      t.textContent = "Порядок в цепи";
+      const row = document.createElement("div");
+      row.className = "fx-bind-row";
+      const pos = document.createElement("span");
+      pos.className = "fx-bind-value";
+      pos.textContent = `позиция ${fxChain.indexOf(name) + 1} из ${fxChain.length}`;
+      const left = document.createElement("button");
+      left.type = "button";
+      left.className = "gear-btn";
+      left.textContent = "◀";
+      left.title = "Раньше";
+      left.addEventListener("click", () => {
+        shiftInChain(name, -1);
+        fillFxDialog(name);
+        renderFxDialog();
+      });
+      const right = document.createElement("button");
+      right.type = "button";
+      right.className = "gear-btn";
+      right.textContent = "▶";
+      right.title = "Позже";
+      right.addEventListener("click", () => {
+        shiftInChain(name, 1);
+        fillFxDialog(name);
+        renderFxDialog();
+      });
+      row.append(pos, left, right);
+      ord.append(t, row);
+      el.fxDialogBody.append(ord);
+    }
   }
 
   function renderFxDialog() {
