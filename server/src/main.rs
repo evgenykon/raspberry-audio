@@ -817,6 +817,7 @@ async fn monitor_port(app: Arc<App>, port: String) {
                 let chan = parse_channel(&line);
                 handle_midi_trigger(&app, "note", key, chan, vel).await;
             }
+            forward_zone_note(&app, on, key, vel).await;
         } else if let Some((chan, ctrl, value)) = parse_cc_line(&line) {
             // дедбенд ±1 для ручек (param-CC): дребезг потенциометра не должен
             // ни показываться в UI, ни менять громкость/параметры
@@ -851,6 +852,27 @@ fn param_cc_allowed(app: &App, ctrl: u8, value: u8) -> bool {
             last.insert(key, value);
             true
         }
+    }
+}
+
+/// Пересылка ноты в зону: если заданы группы клавиш и нота попадает в одну из
+/// них — шлём noteon/noteoff на канал зоны (канал 0 при этом приглушён через CC7=0).
+async fn forward_zone_note(app: &Arc<App>, on: bool, key: u8, vel: u8) {
+    let zone_chan = {
+        let z = app.zones.lock().unwrap();
+        if z.is_empty() {
+            None
+        } else {
+            z.iter()
+                .find(|z| key >= z.low && key <= z.high)
+                .map(|z| z.chan)
+        }
+    };
+    let Some(chan) = zone_chan else { return };
+    if on {
+        fluid_send(&app.fluid_addr, &format!("noteon {chan} {key} {vel}")).await;
+    } else {
+        fluid_send(&app.fluid_addr, &format!("noteoff {chan} {key}")).await;
     }
 }
 
