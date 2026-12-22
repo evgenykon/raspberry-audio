@@ -1107,6 +1107,26 @@ fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
 }
 
 /// Фоновая отдача лупа: гоняет события по кругу, пока режим Playing и та же генерация.
+/// Спит до момента `until` (от начала прохода), каждые 40 мс шлёт позицию
+/// бегунка в UI; false — если воспроизведение остановлено/сменилась генерация.
+async fn loop_wait(app: &Arc<App>, start: Instant, until: Duration, length: u32, gen: u64) -> bool {
+    loop {
+        let now = start.elapsed();
+        if now >= until {
+            return true;
+        }
+        let _ = app.tx.send(
+            json!({ "type": "loop_pos", "pos": now.as_millis() as u32, "len": length }).to_string(),
+        );
+        let chunk = (until - now).min(Duration::from_millis(40));
+        tokio::time::sleep(chunk).await;
+        let l = app.looper.lock().unwrap();
+        if l.mode != LoopMode::Playing || l.generation != gen {
+            return false;
+        }
+    }
+}
+
 async fn loop_playback(app: Arc<App>, gen: u64) {
     loop {
         let (events, length, chan) = {
@@ -1122,15 +1142,8 @@ async fn loop_playback(app: Arc<App>, gen: u64) {
         let start = Instant::now();
         for ev in &events {
             let target = Duration::from_millis(ev.t_ms as u64);
-            let now = start.elapsed();
-            if target > now {
-                tokio::time::sleep(target - now).await;
-            }
-            {
-                let l = app.looper.lock().unwrap();
-                if l.mode != LoopMode::Playing || l.generation != gen {
-                    return;
-                }
+            if !loop_wait(&app, start, target, length, gen).await {
+                return;
             }
             let cmd = if ev.on {
                 format!("noteon {chan} {} {}", ev.key, ev.vel)
@@ -1140,21 +1153,8 @@ async fn loop_playback(app: Arc<App>, gen: u64) {
             fluid_send(&app.fluid_addr, &cmd).await;
         }
         let len = Duration::from_millis(length as u64);
-        loop {
-            let now = start.elapsed();
-            if now >= len {
-                break;
-            }
-            let _ = app.tx.send(
-                json!({ "type": "loop_pos", "pos": now.as_millis() as u32, "len": length })
-                    .to_string(),
-            );
-            let chunk = (len - now).min(Duration::from_millis(40));
-            tokio::time::sleep(chunk).await;
-            let l = app.looper.lock().unwrap();
-            if l.mode != LoopMode::Playing || l.generation != gen {
-                return;
-            }
+        if !loop_wait(&app, start, len, length, gen).await {
+            return;
         }
     }
 }
