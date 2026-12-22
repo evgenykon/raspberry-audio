@@ -213,6 +213,9 @@ fn valid_target(t: &str) -> bool {
     if let Some(e) = t.strip_prefix("fx:") {
         return matches!(e, "reverb" | "chorus" | "delay") || is_dsp_effect(e);
     }
+    if let Some(a) = t.strip_prefix("loop:") {
+        return matches!(a, "record" | "play" | "stop" | "clear");
+    }
     if let Some(p) = t.strip_prefix("param:") {
         if p == "gain" {
             return true;
@@ -673,74 +676,7 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             // MIDI-лупер: {"type":"looper","cmd":"record|stop|play|clear|chan","value":0..15}
             let cmd = msg.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
             match cmd {
-                "record" => {
-                    let (play_gen, playing) = {
-                        let mut l = app.looper.lock().unwrap();
-                        if l.mode == LoopMode::Recording {
-                            l.length_ms = l
-                                .rec_start
-                                .map(|s| s.elapsed().as_millis() as u32)
-                                .unwrap_or(1000)
-                                .max(200);
-                            l.rec_start = None;
-                            l.mode = if l.events.is_empty() {
-                                LoopMode::Idle
-                            } else {
-                                LoopMode::Playing
-                            };
-                            l.generation += 1;
-                            (l.generation, l.mode == LoopMode::Playing)
-                        } else {
-                            l.events.clear();
-                            l.length_ms = 0;
-                            l.rec_start = Some(Instant::now());
-                            l.mode = LoopMode::Recording;
-                            l.generation += 1;
-                            (0, false)
-                        }
-                    };
-                    if playing {
-                        let app2 = app.clone();
-                        tokio::spawn(loop_playback(app2, play_gen));
-                    }
-                }
-                "stop" => {
-                    let mut l = app.looper.lock().unwrap();
-                    if l.mode == LoopMode::Recording {
-                        l.length_ms = l
-                            .rec_start
-                            .map(|s| s.elapsed().as_millis() as u32)
-                            .unwrap_or(1000)
-                            .max(200);
-                        l.rec_start = None;
-                    }
-                    l.mode = LoopMode::Idle;
-                    l.generation += 1;
-                }
-                "play" => {
-                    let (gen, ok) = {
-                        let mut l = app.looper.lock().unwrap();
-                        if l.events.is_empty() {
-                            (0, false)
-                        } else {
-                            l.mode = LoopMode::Playing;
-                            l.generation += 1;
-                            (l.generation, true)
-                        }
-                    };
-                    if ok {
-                        let app2 = app.clone();
-                        tokio::spawn(loop_playback(app2, gen));
-                    }
-                }
-                "clear" => {
-                    let mut l = app.looper.lock().unwrap();
-                    l.events.clear();
-                    l.length_ms = 0;
-                    l.mode = LoopMode::Idle;
-                    l.rec_start = None;
-                    l.generation += 1;
-                }
+                "record" | "stop" | "play" | "clear" => looper_action(app, cmd).await,
                 "chan" => {
                     let ch = msg
                         .get("value")
@@ -1043,6 +979,87 @@ async fn forward_zone_note(app: &Arc<App>, on: bool, key: u8, vel: u8) {
     }
 }
 
+/// Действия лупера (вызываются и из WS, и из MIDI-биндов "loop:*").
+async fn looper_action(app: &Arc<App>, cmd: &str) {
+    match cmd {
+        "record" => {
+            let (play_gen, playing) = {
+                let mut l = app.looper.lock().unwrap();
+                if l.mode == LoopMode::Recording {
+                    l.length_ms = l
+                        .rec_start
+                        .map(|s| s.elapsed().as_millis() as u32)
+                        .unwrap_or(1000)
+                        .max(200);
+                    l.rec_start = None;
+                    l.mode = if l.events.is_empty() {
+                        LoopMode::Idle
+                    } else {
+                        LoopMode::Playing
+                    };
+                    l.generation += 1;
+                    (l.generation, l.mode == LoopMode::Playing)
+                } else {
+                    l.events.clear();
+                    l.length_ms = 0;
+                    l.rec_start = Some(Instant::now());
+                    l.mode = LoopMode::Recording;
+                    l.generation += 1;
+                    (0, false)
+                }
+            };
+            if playing {
+                let app2 = app.clone();
+                tokio::spawn(loop_playback(app2, play_gen));
+            }
+        }
+        "stop" => {
+            let mut l = app.looper.lock().unwrap();
+            if l.mode == LoopMode::Recording {
+                l.length_ms = l
+                    .rec_start
+                    .map(|s| s.elapsed().as_millis() as u32)
+                    .unwrap_or(1000)
+                    .max(200);
+                l.rec_start = None;
+            }
+            l.mode = LoopMode::Idle;
+            l.generation += 1;
+        }
+        "play" => {
+            // toggle: если играет — стоп, иначе запуск петли
+            let (gen, ok) = {
+                let mut l = app.looper.lock().unwrap();
+                if l.mode == LoopMode::Playing {
+                    l.mode = LoopMode::Idle;
+                    l.generation += 1;
+                    (0, false)
+                } else if l.events.is_empty() {
+                    (0, false)
+                } else {
+                    l.mode = LoopMode::Playing;
+                    l.generation += 1;
+                    (l.generation, true)
+                }
+            };
+            if ok {
+                let app2 = app.clone();
+                tokio::spawn(loop_playback(app2, gen));
+            }
+        }
+        "clear" => {
+            let mut l = app.looper.lock().unwrap();
+            l.events.clear();
+            l.length_ms = 0;
+            l.mode = LoopMode::Idle;
+            l.rec_start = None;
+            l.generation += 1;
+        }
+        _ => return,
+    }
+    broadcast_state(app).await;
+}
+
 /// Запись события в луп, пока идёт запись.
 fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
     let mut l = app.looper.lock().unwrap();
@@ -1161,6 +1178,11 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
             set_effect(app, effect, value >= 64).await;
         } else {
             toggle_effect(app, effect).await;
+        }
+    } else if let Some(action) = target.strip_prefix("loop:") {
+        let pressed = if kind == "cc" { value >= 64 } else { true };
+        if pressed {
+            looper_action(app, action).await;
         }
     } else if target == "act:preset_next" || target == "act:preset_prev" {
         let pressed = if kind == "cc" { value >= 64 } else { true };

@@ -291,16 +291,42 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 
 .looper-status { font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
 
-.looper-controls {
-  display: flex;
+.looper-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.looper-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid #3a4046;
+  background-image: linear-gradient(#2b3037, #1d2126);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 2px 4px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
 }
 
-.looper-controls .signal-btn { flex: 0 0 auto; padding: 6px 10px; font-size: 11px; }
-.looper-controls .signal-btn.rec-on { color: #ff6b6b; border-color: #ff6b6b; }
-.looper-controls .signal-btn.play-on { color: #4ade80; border-color: #4ade80; }
+.looper-btn:hover { border-color: var(--accent); }
+.looper-btn:active { background-image: linear-gradient(#1a1e22, #23282e); box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.7); }
+.looper-btn.rec-on { color: #ff6b6b; border-color: #ff6b6b; box-shadow: 0 0 10px rgba(255, 107, 107, 0.45); }
+.looper-btn.play-on { color: #4ade80; border-color: #4ade80; box-shadow: 0 0 10px rgba(74, 222, 128, 0.45); }
+.looper-btn.bound::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 4px var(--accent);
+}
+
 .looper-controls select {
   padding: 4px 6px;
   border-radius: 6px;

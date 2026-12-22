@@ -68,6 +68,7 @@
   let selectedChan = Math.max(0, Number(localStorage.getItem(CHAN_KEY) || "0") || 0);
   let gainDragging = false;
   let fxDialogFor = null;
+  let bindDialogTarget = null;
 
   function setStatus(text, ok) {
     if (!el.status) return;
@@ -157,6 +158,7 @@
     if (el.fxChain) renderFxButtons();
     if (el.fonts) renderFonts();
     renderFxDialog();
+    renderBindDialog();
     renderBindRows();
     if (el.zoneStrip) renderZones();
     renderLooper();
@@ -855,6 +857,56 @@
     send(msg);
   }
 
+  // универсальный диалог бинда «одна цель» (для лупера и т.п.)
+  function openBindDialog(title, target) {
+    if (!el.fxDialog) return;
+    bindDialogTarget = target;
+    fxDialogFor = null;
+    el.fxDialogTitle.textContent = title;
+    el.fxDialogBody.textContent = "";
+    const box = document.createElement("div");
+    box.className = "fx-bind";
+    const row = document.createElement("div");
+    row.className = "fx-bind-row";
+    const val = document.createElement("span");
+    val.className = "fx-bind-value";
+    val.id = "genBindValue";
+    val.textContent = "не назначена";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gear-btn";
+    btn.textContent = "⚙";
+    btn.title = "Назначить MIDI-кнопку";
+    btn.addEventListener("click", () => send({ type: "learn", target }));
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "gear-btn fx-remove-btn";
+    clr.textContent = "×";
+    clr.title = "Снять привязку";
+    clr.addEventListener("click", () => send({ type: "unbind", target }));
+    row.append(val, btn, clr);
+    const hint = document.createElement("div");
+    hint.className = "hint";
+    hint.id = "genBindHint";
+    hint.hidden = true;
+    hint.textContent = "Нажми кнопку или клавишу на MIDI-клавиатуре…";
+    box.append(row, hint);
+    el.fxDialogBody.append(box);
+    el.fxDialog.showModal();
+    renderBindDialog();
+  }
+
+  function renderBindDialog() {
+    if (!bindDialogTarget || !el.fxDialog || !el.fxDialog.open) return;
+    const val = el.fxDialogBody.querySelector("#genBindValue");
+    const hint = el.fxDialogBody.querySelector("#genBindHint");
+    if (!val) return;
+    const learning = synth && synth.learning === bindDialogTarget;
+    const b = synth && synth.bindings ? synth.bindings[bindDialogTarget] : null;
+    val.textContent = learning ? "ожидание кнопки…" : b ? fmtBinding(b) : "не назначена";
+    if (hint) hint.hidden = !learning;
+  }
+
   function initLooper() {
     if (el.loopChan) {
       for (let c = 0; c < 16; c++) {
@@ -865,23 +917,45 @@
       }
       el.loopChan.addEventListener("change", () => loopCmd("chan", Number(el.loopChan.value)));
     }
-    if (el.loopRec) el.loopRec.addEventListener("click", () => loopCmd("record"));
-    if (el.loopPlay) {
-      el.loopPlay.addEventListener("click", () => {
-        if (synth && synth.looper && synth.looper.mode === "playing") loopCmd("stop");
-        else loopCmd("play");
+    const btnBind = (btn, cmd, title, target) => {
+      if (!btn) return;
+      let timer = null;
+      btn.addEventListener("click", () => {
+        if (timer) return;
+        timer = setTimeout(() => {
+          timer = null;
+          loopCmd(cmd);
+        }, 240);
       });
-    }
-    if (el.loopStop) el.loopStop.addEventListener("click", () => loopCmd("stop"));
-    if (el.loopClear) el.loopClear.addEventListener("click", () => loopCmd("clear"));
+      btn.addEventListener("dblclick", () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        openBindDialog(title, target);
+      });
+    };
+    btnBind(el.loopRec, "record", "Лупер: запись", "loop:record");
+    btnBind(el.loopPlay, "play", "Лупер: играть/стоп", "loop:play");
+    btnBind(el.loopStop, "stop", "Лупер: стоп", "loop:stop");
+    btnBind(el.loopClear, "clear", "Лупер: очистить", "loop:clear");
   }
 
   function renderLooper() {
     if (!el.loopStatus || !synth || !synth.looper) return;
     const l = synth.looper;
+    const binds = synth.bindings || {};
     if (el.loopChan && document.activeElement !== el.loopChan) el.loopChan.value = String(l.chan);
-    if (el.loopRec) el.loopRec.classList.toggle("rec-on", l.mode === "recording");
-    if (el.loopPlay) el.loopPlay.classList.toggle("play-on", l.mode === "playing");
+    if (el.loopRec) {
+      el.loopRec.classList.toggle("rec-on", l.mode === "recording");
+      el.loopRec.classList.toggle("bound", !!binds["loop:record"]);
+    }
+    if (el.loopPlay) {
+      el.loopPlay.classList.toggle("play-on", l.mode === "playing");
+      el.loopPlay.classList.toggle("bound", !!binds["loop:play"]);
+    }
+    if (el.loopStop) el.loopStop.classList.toggle("bound", !!binds["loop:stop"]);
+    if (el.loopClear) el.loopClear.classList.toggle("bound", !!binds["loop:clear"]);
     if (l.mode === "recording") {
       el.loopStatus.textContent = `● запись… ${l.events} событий`;
     } else if (l.mode === "playing") {
@@ -1544,6 +1618,7 @@
   renderFxPresetSelect();
   initLooper();
   renderLooper();
+  if (el.fxDialog) el.fxDialog.addEventListener("close", () => { bindDialogTarget = null; });
 
   // MIDI bind rows: master gain and preset next/prev
   const bindRows = [
