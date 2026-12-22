@@ -685,6 +685,14 @@
     renderFxChain();
     const settingName = name === "delay" ? "delay.active" : `synth.${name}.active`;
     send({ type: "set", name: settingName, value: "0" });
+    // снимаем MIDI-бинды педали (кнопка эффекта + все его параметры)
+    send({ type: "unbind", target: "fx:" + name });
+    const def = FX_DEFS[name];
+    if (def) {
+      for (const p of def.params) {
+        send({ type: "unbind", target: "param:" + p.setting });
+      }
+    }
   }
 
   // ---- пресеты эффектов (localStorage + применение на сервере одним сообщением) ----
