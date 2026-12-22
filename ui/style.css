@@ -744,6 +744,9 @@ output { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 38px; t
 .zone-handle.right { right: 0; border-radius: 0 6px 6px 0; }
 .zone-handle:hover { background: rgba(255, 255, 255, 0.4); }
 
+.zone-editor { margin-top: 8px; }
+.zone-editor .hint { margin: 0; }
+
 .zone-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .zone-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; }
 .zone-lbl { font-size: 12px; color: var(--muted); }
