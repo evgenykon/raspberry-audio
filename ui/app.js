@@ -119,8 +119,9 @@
   function renderPresets() {
     el.presets.textContent = "";
     const current = (synth.channels || []).find((c) => c.chan === selectedChan);
+    const bankNames = (synth.fonts || []).map(fontName).join(", ");
     el.currentPresetText.textContent = current
-      ? `Сейчас: ${current.preset} (Ch ${selectedChan + 1})`
+      ? `Сейчас: ${current.preset} (Ch ${selectedChan + 1})${bankNames ? " · " + bankNames : ""}`
       : `Сейчас: — (Ch ${selectedChan + 1})`;
     const list = (synth.presets || []).filter((p) => {
       if (!search) return true;
@@ -171,11 +172,16 @@
     el.gainValue.textContent = gain.toFixed(2);
   }
 
+  function fontName(f) {
+    const base = String(f.path || "").split("/").pop() || "шрифт " + f.id;
+    return base.replace(/\.(sf2|sf3)$/i, "");
+  }
+
   function renderFonts() {
-    el.fonts.textContent = (synth.fonts || [])
-      .map((f) => `#${f.id} ${f.path}`)
-      .join("\n");
-    el.fonts.style.whiteSpace = "pre-line";
+    const names = (synth.fonts || []).map(fontName);
+    el.fonts.textContent = names.length
+      ? "Звуковой банк: " + names.join(", ")
+      : "Звуковой банк не загружен";
   }
 
   el.search.addEventListener("input", () => {
