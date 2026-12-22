@@ -224,6 +224,8 @@ struct App {
     monitored: StdMutex<HashSet<String>>,
     delay: Arc<DelayParams>,
     bindings: StdMutex<Bindings>,
+    /// последнее принятое значение param-CC: "cc:target" -> value (фильтр дребезга ручек)
+    last_param: StdMutex<HashMap<String, u8>>,
 }
 
 /// Send one command to the FluidSynth shell and read the response until the
@@ -712,8 +714,22 @@ async fn handle_midi_trigger(app: &Arc<App>, kind: &str, num: u8, chan: u8, valu
     if let Some(setting) = target.strip_prefix("param:") {
         // knobs: CC 0..127 mapped onto [min, max]; buttons (note) are ignored
         if kind == "cc" {
-            let v = min + (value as f32 / 127.0) * (max - min);
-            apply_param(app, setting, v).await;
+            // дедбенд ±1: потенциометры VI49 дребезжат (75↔76) без касания
+            let accept = {
+                let mut last = app.last_param.lock().unwrap();
+                let key = format!("{}:{setting}", num);
+                match last.get(&key) {
+                    Some(&prev) if (value as i16 - prev as i16).abs() < 2 => false,
+                    _ => {
+                        last.insert(key, value);
+                        true
+                    }
+                }
+            };
+            if accept {
+                let v = min + (value as f32 / 127.0) * (max - min);
+                apply_param(app, setting, v).await;
+            }
         }
     } else if let Some(effect) = target.strip_prefix("fx:") {
         if kind == "cc" {
@@ -1105,6 +1121,7 @@ async fn main() {
             map: load_bindings(),
             ..Bindings::default()
         }),
+        last_param: StdMutex::new(HashMap::new()),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
