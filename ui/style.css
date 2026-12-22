@@ -50,7 +50,7 @@ main {
 
 main.three-col { grid-template-columns: 300px minmax(0, 1fr) 220px; }
 main.rail-only { display: flex; justify-content: flex-end; }
-main.play-col { grid-template-columns: minmax(0, 1fr) 260px; }
+main.play-col { grid-template-columns: minmax(0, 1fr) 200px; }
 
 .center-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1100px; margin: 0 auto; }
@@ -64,11 +64,11 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   main.rail-only { display: grid; }
 }
 
-.rail { display: flex; flex-direction: column; gap: 16px; width: 260px; max-width: 100%; }
+.rail { display: flex; flex-direction: column; gap: 16px; width: 200px; max-width: 100%; }
 
 .vslider {
   position: relative;
-  height: 210px;
+  height: 190px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -76,7 +76,7 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 
 .vslider input[type="range"] {
   position: absolute;
-  width: 210px;
+  width: 190px;
   margin: 0;
   transform: rotate(-90deg);
   accent-color: var(--accent);
@@ -96,19 +96,19 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .vu {
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  height: 210px;
+  gap: 4px;
+  height: 190px;
 }
 
 .vu-bar {
   position: relative;
-  width: 14px;
+  width: 11px;
   height: 100%;
   background: var(--panel-2);
   border: 1px solid var(--border);
