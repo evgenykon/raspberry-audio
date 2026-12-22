@@ -9,6 +9,7 @@
     status: document.getElementById("status"),
     channels: document.getElementById("channels"),
     presets: document.getElementById("presets"),
+    currentPresetText: document.getElementById("currentPresetText"),
     search: document.getElementById("search"),
     gain: document.getElementById("gain"),
     gainValue: document.getElementById("gainValue"),
@@ -117,6 +118,10 @@
 
   function renderPresets() {
     el.presets.textContent = "";
+    const current = (synth.channels || []).find((c) => c.chan === selectedChan);
+    el.currentPresetText.textContent = current
+      ? `Сейчас: ${current.preset} (Ch ${selectedChan + 1})`
+      : `Сейчас: — (Ch ${selectedChan + 1})`;
     const list = (synth.presets || []).filter((p) => {
       if (!search) return true;
       return p.name.toLowerCase().includes(search);
@@ -127,8 +132,6 @@
       if (!banks.has(p.bank)) banks.set(p.bank, []);
       banks.get(p.bank).push(p);
     }
-
-    const current = (synth.channels || []).find((c) => c.chan === selectedChan);
 
     for (const bank of [...banks.keys()].sort((a, b) => a - b)) {
       const title = document.createElement("div");

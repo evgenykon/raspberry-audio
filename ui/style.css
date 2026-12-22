@@ -90,6 +90,34 @@ input[type="search"]:focus { border-color: var(--accent); }
 
 .preset-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 
+.current-preset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: #17304a;
+  border: 1px solid var(--accent-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.current-preset .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  flex: none;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 .bank-title {
   font-size: 11px;
   color: var(--muted);
@@ -108,7 +136,9 @@ input[type="search"]:focus { border-color: var(--accent); }
 }
 
 .preset:hover { background: var(--panel-2); }
-.preset.current { background: #20364f; }
+.preset.current { background: #20364f; outline: 1px solid var(--accent-2); color: #fff; font-weight: 600; }
+.preset.current .code { color: var(--accent); }
+.preset.current::before { content: "▶"; color: var(--accent); font-size: 11px; line-height: 1.4; }
 .preset .code { color: var(--muted); min-width: 46px; font-variant-numeric: tabular-nums; }
 
 .row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
