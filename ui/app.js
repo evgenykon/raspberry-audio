@@ -279,6 +279,96 @@
         { key: "mix", setting: "delay.mix", label: "Микс", min: 0, max: 1, step: 0.01 },
       ],
     },
+    overdrive: {
+      title: "Овердрайв",
+      params: [
+        { key: "drive", setting: "overdrive.drive", label: "Драйв", min: 0, max: 1, step: 0.01 },
+        { key: "level", setting: "overdrive.level", label: "Уровень", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    amp: {
+      title: "Усилитель",
+      params: [
+        { key: "gain", setting: "amp.gain", label: "Гейн", min: 0, max: 1, step: 0.01 },
+        { key: "tone", setting: "amp.tone", label: "Тембр", min: 0, max: 1, step: 0.01 },
+        { key: "level", setting: "amp.level", label: "Уровень", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    cabinet: {
+      title: "Кабинет",
+      params: [
+        { key: "body", setting: "cabinet.body", label: "Низы", min: 0, max: 1, step: 0.01 },
+        { key: "presence", setting: "cabinet.presence", label: "Яркость", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    wah: {
+      title: "Авто-вау",
+      params: [
+        { key: "sens", setting: "wah.sens", label: "Чувствительность", min: 0, max: 1, step: 0.01 },
+        { key: "resonance", setting: "wah.resonance", label: "Резонанс", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    filter: {
+      title: "Фильтр",
+      params: [
+        { key: "cutoff", setting: "filter.cutoff", label: "Срез, Гц", min: 100, max: 8000, step: 50 },
+        { key: "resonance", setting: "filter.resonance", label: "Резонанс", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    eq: {
+      title: "Эквалайзер",
+      params: [
+        { key: "low", setting: "eq.low", label: "Низы", min: 0, max: 2, step: 0.01 },
+        { key: "mid", setting: "eq.mid", label: "Середина", min: 0, max: 2, step: 0.01 },
+        { key: "high", setting: "eq.high", label: "Верха", min: 0, max: 2, step: 0.01 },
+      ],
+    },
+    compressor: {
+      title: "Компрессор",
+      params: [
+        { key: "threshold", setting: "compressor.threshold", label: "Порог", min: 0, max: 1, step: 0.01 },
+        { key: "ratio", setting: "compressor.ratio", label: "Сжатие", min: 1, max: 10, step: 0.1 },
+        { key: "makeup", setting: "compressor.makeup", label: "Компенсация", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    flanger: {
+      title: "Фленджер",
+      params: [
+        { key: "rate", setting: "flanger.rate", label: "Скорость, Гц", min: 0.05, max: 2, step: 0.01 },
+        { key: "depth", setting: "flanger.depth", label: "Глубина", min: 0, max: 1, step: 0.01 },
+        { key: "feedback", setting: "flanger.feedback", label: "Обратная связь", min: 0, max: 0.9, step: 0.01 },
+      ],
+    },
+    phaser: {
+      title: "Фейзер",
+      params: [
+        { key: "rate", setting: "phaser.rate", label: "Скорость, Гц", min: 0.05, max: 2, step: 0.01 },
+        { key: "depth", setting: "phaser.depth", label: "Глубина", min: 0, max: 1, step: 0.01 },
+        { key: "feedback", setting: "phaser.feedback", label: "Обратная связь", min: 0, max: 0.9, step: 0.01 },
+      ],
+    },
+    tremolo: {
+      title: "Тремоло",
+      params: [
+        { key: "rate", setting: "tremolo.rate", label: "Скорость, Гц", min: 0.1, max: 12, step: 0.1 },
+        { key: "depth", setting: "tremolo.depth", label: "Глубина", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    ringmod: {
+      title: "Кольцевой модулятор",
+      params: [
+        { key: "freq", setting: "ringmod.freq", label: "Частота, Гц", min: 20, max: 2000, step: 10 },
+        { key: "mix", setting: "ringmod.mix", label: "Микс", min: 0, max: 1, step: 0.01 },
+      ],
+    },
+    bitcrush: {
+      title: "Биткрашер",
+      params: [
+        { key: "bits", setting: "bitcrush.bits", label: "Биты", min: 2, max: 16, step: 1 },
+        { key: "downsample", setting: "bitcrush.downsample", label: "Прореживание", min: 1, max: 32, step: 1 },
+        { key: "mix", setting: "bitcrush.mix", label: "Микс", min: 0, max: 1, step: 0.01 },
+      ],
+    },
   };
 
   function fxState(name) {
@@ -292,16 +382,44 @@
   }
 
   // ---- педали: библиотека, цепочка, добавление/удаление ----
-  const FX_ORDER = ["reverb", "chorus", "delay"];
+  const FX_ORDER = [
+    "reverb", "chorus", "delay",
+    "overdrive", "amp", "cabinet", "wah", "filter", "eq",
+    "compressor", "flanger", "phaser", "tremolo", "ringmod", "bitcrush",
+  ];
   const FX_NAMES = {
     reverb: "Реверберация",
     chorus: "Хорус",
     delay: "Задержка (эхо)",
+    overdrive: "Овердрайв",
+    amp: "Усилитель",
+    cabinet: "Кабинет",
+    wah: "Авто-вау",
+    filter: "Фильтр",
+    eq: "Эквалайзер",
+    compressor: "Компрессор",
+    flanger: "Фленджер",
+    phaser: "Фейзер",
+    tremolo: "Тремоло",
+    ringmod: "Кольцевой модулятор",
+    bitcrush: "Биткрашер",
   };
   const FX_SOURCE = {
     reverb: "FluidSynth · reverb",
     chorus: "FluidSynth · chorus",
     delay: "мост · эхо",
+    overdrive: "DSP · драйв",
+    amp: "DSP · усилитель",
+    cabinet: "DSP · кабинет",
+    wah: "DSP · авто-вау",
+    filter: "DSP · фильтр",
+    eq: "DSP · эквалайзер",
+    compressor: "DSP · компрессор",
+    flanger: "DSP · фленджер",
+    phaser: "DSP · фейзер",
+    tremolo: "DSP · тремоло",
+    ringmod: "DSP · кольцевой мод.",
+    bitcrush: "DSP · биткрашер",
   };
   const PEDAL_DEFS = {
     reverb: {
@@ -319,12 +437,61 @@
       strip: "#4a2606", ledStroke: "#231203", text: "#fff3e0", kfill: "#2b1806", kstroke: "#ffd9a8",
       knobs: [[36, 78, 36, 69], [60, 78, 66, 70], [84, 78, 78, 70]],
     },
+    overdrive: {
+      label: "DRIVE", gid: "pedOd", top: "#e05b4a", bot: "#6b1f16", body: "#3d110c",
+      strip: "#3d110c", ledStroke: "#200805", text: "#ffece8", kfill: "#2a0d09", kstroke: "#ffc4b8",
+    },
+    amp: {
+      label: "AMP", gid: "pedAmp", top: "#caa24a", bot: "#5c4412", body: "#3a2a08",
+      strip: "#3a2a08", ledStroke: "#1d1403", text: "#fff6dc", kfill: "#261a05", kstroke: "#ffe9b0",
+    },
+    cabinet: {
+      label: "CAB", gid: "pedCab", top: "#8d6a4a", bot: "#3a2517", body: "#24160d",
+      strip: "#24160d", ledStroke: "#140b05", text: "#f6e7d7", kfill: "#1c1109", kstroke: "#e8cbb0",
+    },
+    wah: {
+      label: "WAH", gid: "pedWah", top: "#e8c547", bot: "#7a5c08", body: "#4a3805",
+      strip: "#4a3805", ledStroke: "#241b02", text: "#fff9dc", kfill: "#2c2103", kstroke: "#fff2b0",
+    },
+    filter: {
+      label: "FILTER", gid: "pedFlt", top: "#6b8fb5", bot: "#22384f", body: "#162433",
+      strip: "#162433", ledStroke: "#0a1118", text: "#eaf4ff", kfill: "#0f1822", kstroke: "#cfe2f5",
+    },
+    eq: {
+      label: "EQ", gid: "pedEq", top: "#5c8a7a", bot: "#1e3b32", body: "#12261f",
+      strip: "#12261f", ledStroke: "#07120e", text: "#e8fff7", kfill: "#0c1a15", kstroke: "#cdeadd",
+    },
+    compressor: {
+      label: "COMP", gid: "pedComp", top: "#3aa6a6", bot: "#114444", body: "#0a2a2a",
+      strip: "#0a2a2a", ledStroke: "#041414", text: "#e6ffff", kfill: "#061a1a", kstroke: "#aeeaea",
+    },
+    flanger: {
+      label: "FLANGER", gid: "pedFlg", top: "#c85bbf", bot: "#5a1f57", body: "#3a1438",
+      strip: "#3a1438", ledStroke: "#1c0a1b", text: "#ffe9fd", kfill: "#260d24", kstroke: "#f3c9ef",
+    },
+    phaser: {
+      label: "PHASER", gid: "pedPh", top: "#8cc63f", bot: "#2f5b12", body: "#1e3a0a",
+      strip: "#1e3a0a", ledStroke: "#0e1c04", text: "#f2ffe0", kfill: "#122408", kstroke: "#dcf5b0",
+    },
+    tremolo: {
+      label: "TREMOLO", gid: "pedTrm", top: "#4fb8e8", bot: "#134a63", body: "#0a2c3b",
+      strip: "#0a2c3b", ledStroke: "#04141c", text: "#e8f8ff", kfill: "#061a22", kstroke: "#c4ecff",
+    },
+    ringmod: {
+      label: "RING", gid: "pedRing", top: "#e85fa8", bot: "#6b1d44", body: "#42112a",
+      strip: "#42112a", ledStroke: "#1f0814", text: "#ffe8f4", kfill: "#2a0b1b", kstroke: "#ffc9e3",
+    },
+    bitcrush: {
+      label: "CRUSH", gid: "pedCrush", top: "#7d8c4a", bot: "#2e3512", body: "#1c2109",
+      strip: "#1c2109", ledStroke: "#0d1004", text: "#f3f8da", kfill: "#111506", kstroke: "#dbe6a8",
+    },
   };
+  const PEDAL_KNOBS_DEFAULT = [[36, 78, 36, 69], [60, 78, 66, 70], [84, 78, 78, 70]];
 
   function pedalSvg(name, cls) {
     const d = PEDAL_DEFS[name];
     if (!d) return "";
-    const knobs = d.knobs
+    const knobs = (d.knobs || PEDAL_KNOBS_DEFAULT)
       .map(([cx, cy, x2, y2]) =>
         `<circle cx="${cx}" cy="${cy}" r="12" fill="${d.kfill}" stroke="${d.kstroke}" stroke-width="2"/>` +
         `<line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="${d.kstroke}" stroke-width="2" stroke-linecap="round"/>`
@@ -352,7 +519,7 @@
     } catch (e) {
       /* ignore */
     }
-    return FX_ORDER.slice();
+    return ["reverb", "chorus", "delay"];
   }
   function saveChain() {
     localStorage.setItem(CHAIN_KEY, JSON.stringify(fxChain));

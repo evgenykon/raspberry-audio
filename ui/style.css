@@ -261,7 +261,7 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 
 .fx-add-btn:hover { border-color: var(--accent); background: #17304a; }
 
-.fx-lib { display: flex; flex-direction: column; gap: 10px; }
+.fx-lib { display: flex; flex-direction: column; gap: 10px; max-height: 62vh; overflow-y: auto; }
 .fx-lib-item { display: flex; align-items: center; gap: 12px; }
 .fx-lib-pic { width: 44px; height: 58px; flex: none; filter: saturate(0.5) brightness(0.75); }
 .fx-lib-pic.in-chain { filter: none; }

@@ -23,6 +23,9 @@ use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::sync::broadcast;
 
+mod fx;
+use fx::{default_fx, is_dsp_effect, param_spec, Dsp, FxBank, Snap};
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const IDLE_TIMEOUT: Duration = Duration::from_millis(45);
 
@@ -143,6 +146,8 @@ struct Settings {
     reverb: Reverb,
     chorus: Chorus,
     delay: Delay,
+    #[serde(flatten)]
+    fx: FxBank,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -196,26 +201,27 @@ fn load_bindings() -> HashMap<String, Binding> {
 }
 
 fn valid_target(t: &str) -> bool {
-    matches!(
-        t,
-        "fx:reverb"
-            | "fx:chorus"
-            | "fx:delay"
-            | "param:gain"
-            | "param:delay.time_ms"
-            | "param:delay.feedback"
-            | "param:delay.mix"
-            | "param:synth.reverb.room-size"
-            | "param:synth.reverb.damp"
-            | "param:synth.reverb.width"
-            | "param:synth.reverb.level"
-            | "param:synth.chorus.voices"
-            | "param:synth.chorus.speed"
-            | "param:synth.chorus.depth"
-            | "param:synth.chorus.level"
-            | "act:preset_next"
-            | "act:preset_prev"
-    )
+    if let Some(e) = t.strip_prefix("fx:") {
+        return matches!(e, "reverb" | "chorus" | "delay") || is_dsp_effect(e);
+    }
+    if let Some(p) = t.strip_prefix("param:") {
+        if p == "gain" {
+            return true;
+        }
+        if p.starts_with("delay.") {
+            return matches!(p, "delay.time_ms" | "delay.feedback" | "delay.mix");
+        }
+        if p.starts_with("synth.reverb.") || p.starts_with("synth.chorus.") {
+            return true;
+        }
+        if let Some((effect, field)) = p.split_once('.') {
+            if is_dsp_effect(effect) {
+                return param_spec(effect).iter().any(|(n, _, _, _)| *n == field);
+            }
+        }
+        return false;
+    }
+    matches!(t, "act:preset_next" | "act:preset_prev")
 }
 
 struct App {
@@ -224,6 +230,8 @@ struct App {
     monitored: StdMutex<HashSet<String>>,
     delay: Arc<DelayParams>,
     bindings: StdMutex<Bindings>,
+    /// DSP-эффекты моста (overdrive, amp, cab, wah, eq, ...)
+    fx: Arc<StdMutex<FxBank>>,
     /// последнее принятое значение param-CC: "cc:target" -> value (фильтр дребезга ручек)
     last_param: StdMutex<HashMap<String, u8>>,
 }
@@ -400,6 +408,7 @@ fn apply_bindings(app: &App, st: &mut SynthState) {
         .map(|(k, v)| (k.clone(), format!("{}:{}", v.kind, v.num)))
         .collect();
     st.learning = b.learning.clone();
+    st.settings.fx = app.fx.lock().unwrap().clone();
 }
 
 async fn broadcast_state(app: &Arc<App>) {
@@ -517,6 +526,23 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
                     .map_err(|_| "delay: numeric value expected".to_string())?;
                 if !app.delay.set(field, v) {
                     return Err(format!("unknown delay param: {field}"));
+                }
+            } else if name
+                .split_once('.')
+                .map(|(e, _)| is_dsp_effect(e))
+                .unwrap_or(false)
+            {
+                // DSP-эффекты моста: "<effect>.<param>" или "<effect>.active"
+                let (effect, field) = name.split_once('.').unwrap();
+                let v: f32 = value
+                    .parse()
+                    .map_err(|_| format!("{effect}: numeric value expected"))?;
+                let mut bank = app.fx.lock().unwrap();
+                let fx = bank.entry(effect.to_string()).or_default();
+                if field == "active" {
+                    fx.active = v != 0.0;
+                } else {
+                    fx.params.insert(field.to_string(), v);
                 }
             } else {
                 // only realtime synth.* settings are exposed to the UI
@@ -794,6 +820,14 @@ async fn apply_param(app: &Arc<App>, setting: &str, value: f32) {
         .await;
     } else if let Some(field) = setting.strip_prefix("delay.") {
         app.delay.set(field, value);
+    } else if let Some((effect, field)) = setting.split_once('.') {
+        if is_dsp_effect(effect) {
+            if let Some(fx) = app.fx.lock().unwrap().get_mut(effect) {
+                fx.params.insert(field.to_string(), value);
+            }
+        } else if setting.starts_with("synth.") {
+            fluid_send(&app.fluid_addr, &format!("set {setting} {value:.3}")).await;
+        }
     } else if setting.starts_with("synth.") {
         fluid_send(&app.fluid_addr, &format!("set {setting} {value:.3}")).await;
     }
@@ -839,6 +873,11 @@ async fn set_effect(app: &Arc<App>, effect: &str, on: bool) {
             )
             .await;
         }
+        _ if is_dsp_effect(effect) => {
+            if let Some(fx) = app.fx.lock().unwrap().get_mut(effect) {
+                fx.active = on;
+            }
+        }
         _ => return,
     }
     broadcast_state(app).await;
@@ -861,6 +900,11 @@ async fn toggle_effect(app: &Arc<App>, effect: &str) {
                 &format!("set synth.{effect}.active {}", if next { 1 } else { 0 }),
             )
             .await;
+        }
+        _ if is_dsp_effect(effect) => {
+            if let Some(fx) = app.fx.lock().unwrap().get_mut(effect) {
+                fx.active = !fx.active;
+            }
         }
         _ => return,
     }
@@ -976,6 +1020,7 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
     let mut line_l = vec![0.0f32; LINE_LEN];
     let mut line_r = vec![0.0f32; LINE_LEN];
     let mut w: usize = 0;
+    let mut dsp = Dsp::new();
 
     loop {
         let n = stdout.read(&mut buf).await.map_err(|e| e.to_string())?;
@@ -988,6 +1033,7 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
             .clamp(1, LINE_LEN - 1);
         let fb = app.delay.feedback();
         let mix = app.delay.mix();
+        let snap = Snap::from(&app.fx.lock().unwrap());
 
         let mut peak_l: i32 = 0;
         let mut peak_r: i32 = 0;
@@ -995,6 +1041,9 @@ async fn run_bridge(app: &Arc<App>, in_dev: &str, out_dev: &str) -> Result<(), S
         for i in 0..frames {
             let mut l = i16::from_le_bytes([buf[i * 4], buf[i * 4 + 1]]) as f32 / 32768.0;
             let mut r = i16::from_le_bytes([buf[i * 4 + 2], buf[i * 4 + 3]]) as f32 / 32768.0;
+            let (nl, nr) = dsp.process(l, r, &snap);
+            l = nl;
+            r = nr;
             if delay_on {
                 let rl = (w + LINE_LEN - delay_samples) % LINE_LEN;
                 let dl = line_l[rl];
@@ -1136,6 +1185,7 @@ async fn main() {
             ..Bindings::default()
         }),
         last_param: StdMutex::new(HashMap::new()),
+        fx: Arc::new(StdMutex::new(default_fx())),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
