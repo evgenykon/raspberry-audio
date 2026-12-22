@@ -234,6 +234,8 @@
   function bindFxButton(btn, name) {
     if (!btn) return;
     let timer = null;
+    // показываем обводку сразу по нажатию, не дожидаясь детекта двойного клика
+    btn.addEventListener("pointerdown", () => btn.classList.add("busy"));
     btn.addEventListener("click", () => {
       if (timer) return;
       timer = setTimeout(() => {
@@ -256,6 +258,7 @@
         clearTimeout(timer);
         timer = null;
       }
+      btn.classList.remove("busy");
       openFxDialog(name);
     });
   }
