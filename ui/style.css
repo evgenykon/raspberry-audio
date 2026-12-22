@@ -171,6 +171,26 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 
 .midi-bind-row button:hover { border-color: var(--accent); color: var(--accent); }
 
+.gear-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+}
+
+.gear-btn:hover { border-color: var(--accent); color: var(--accent); }
+.fx-bind-row .gear-btn { color: var(--text); }
+
 .param-bind-btn {
   padding: 4px 6px;
   border-radius: 5px;

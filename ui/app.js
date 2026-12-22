@@ -334,8 +334,8 @@
       row.append(label, input, out);
       const pBindBtn = document.createElement("button");
       pBindBtn.type = "button";
-      pBindBtn.className = "param-bind-btn";
-      pBindBtn.textContent = "MIDI";
+      pBindBtn.className = "gear-btn";
+      pBindBtn.textContent = "⚙";
       pBindBtn.title = "Назначить MIDI-ручку (CC) на этот параметр";
       pBindBtn.addEventListener("click", () => {
         send({ type: "learn", target: "param:" + p.setting, min: p.min, max: p.max });
@@ -367,10 +367,15 @@
     bindBtn.addEventListener("click", () => {
       send({ type: "learn", target: "fx:" + name });
     });
+    bindBtn.textContent = "⚙";
+    bindBtn.className = "gear-btn";
+    bindBtn.title = "Назначить MIDI-кнопку";
     const unbindBtn = document.createElement("button");
     unbindBtn.type = "button";
     unbindBtn.id = "fxUnbindBtn";
-    unbindBtn.textContent = "Сбросить";
+    unbindBtn.textContent = "×";
+    unbindBtn.className = "gear-btn";
+    unbindBtn.title = "Снять привязку";
     unbindBtn.addEventListener("click", () => {
       send({ type: "unbind", target: "fx:" + name });
     });
