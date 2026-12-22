@@ -303,8 +303,10 @@ struct LooperState {
     length_ms: u32,
     chan: u8,
     rec_start: Option<Instant>,
-    /// смещение старта записи от ближайшей точки сетки метронома (мс)
-    rec_phase: u32,
+    /// смещение старта записи от ближайшей точки сетки метронома (мс, может быть отрицательным)
+    rec_phase: i32,
+    /// позиция t=0 петли в 16-х долях от начала такта (чтобы старт играл фаза-в-фазу)
+    grid_phase: u8,
     generation: u64,
     /// темп (BPM) и метроном; при включённом метрономе луп синхронизируется и квантуется
     bpm: f32,
@@ -322,6 +324,7 @@ impl Default for LooperState {
             chan: 0,
             rec_start: None,
             rec_phase: 0,
+            grid_phase: 0,
             generation: 0,
             bpm: 120.0,
             metronome: false,
@@ -386,6 +389,8 @@ struct App {
     last_param: StdMutex<HashMap<String, u8>>,
     /// метроном-якорь: (момент последней доли, bpm, номер доли) — общая сетка для лупера
     metro_anchor: StdMutex<Option<(Instant, f32, u32)>>,
+    /// последние ноты (для захвата ноты, нажатой одновременно с кнопкой «запись»)
+    recent_notes: StdMutex<Vec<(Instant, bool, u8, u8)>>,
 }
 
 /// Send one command to the FluidSynth shell and read the response until the
@@ -1121,7 +1126,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                 if l.mode == LoopMode::Recording {
                     let raw = l
                         .rec_start
-                        .map(|s| s.elapsed().as_millis() as u32 + l.rec_phase)
+                        .map(|s| (s.elapsed().as_millis() as i64 + l.rec_phase as i64).max(0) as u32)
                         .unwrap_or(1000)
                         .max(200);
                     finish_loop_length(&mut l, raw);
@@ -1142,15 +1147,36 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                     }
                     let now = Instant::now();
                     l.rec_phase = 0;
+                    l.grid_phase = 0;
                     if l.metronome {
                         let anchor = *app.metro_anchor.lock().unwrap();
                         if let Some((t_beat, bpm, _)) = anchor {
-                            let step = Duration::from_millis(quant_step_ms(l.bpm.max(bpm)) as u64).as_millis() as u64;
+                            let step = quant_step_ms(l.bpm.max(bpm)) as i64;
                             if step > 0 {
-                                let since = now.saturating_duration_since(t_beat).as_millis() as u64;
-                                l.rec_phase = (since % step) as u32;
+                                let since = now.saturating_duration_since(t_beat).as_millis() as i64;
+                                // ближайшая точка сетки (может быть чуть в будущем) — от неё считаем t=0
+                                let k = ((since as f64) / (step as f64)).round() as i64;
+                                l.rec_phase = (since - k * step) as i32;
+                                l.grid_phase = k.rem_euclid(16) as u8;
                             }
                         }
+                    }
+                    // нота, сыгранная одновременно с «запись» (успела прийти раньше), — в t=0
+                    let pre: Vec<(bool, u8, u8)> = {
+                        let recent = app.recent_notes.lock().unwrap();
+                        recent
+                            .iter()
+                            .filter(|(t, _, _, _)| now.saturating_duration_since(*t) < Duration::from_millis(90))
+                            .map(|(_, on, key, vel)| (*on, *key, *vel))
+                            .collect()
+                    };
+                    for (on, key, vel) in pre {
+                        l.events[ch].push(LoopEvent {
+                            t_ms: 0,
+                            on,
+                            key,
+                            vel,
+                        });
                     }
                     l.rec_start = Some(now);
                     l.mode = LoopMode::Recording;
@@ -1169,7 +1195,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
             if l.mode == LoopMode::Recording {
                 let raw = l
                     .rec_start
-                    .map(|s| s.elapsed().as_millis() as u32 + l.rec_phase)
+                    .map(|s| (s.elapsed().as_millis() as i64 + l.rec_phase as i64).max(0) as u32)
                     .unwrap_or(1000)
                     .max(200);
                 finish_loop_length(&mut l, raw);
@@ -1227,6 +1253,7 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
                     l.length_ms = 0;
                     l.mode = LoopMode::Idle;
                     l.rec_start = None;
+                    l.grid_phase = 0;
                 }
                 l.generation += 1;
                 (l.generation, l.mode == LoopMode::Playing)
@@ -1266,13 +1293,21 @@ async fn looper_action(app: &Arc<App>, cmd: &str) {
 /// Запись события в луп, пока идёт запись.
 fn looper_record(app: &App, on: bool, key: u8, vel: u8) {
     let mut l = app.looper.lock().unwrap();
+    // всегда помним последние ноты: первая нота может прийти на пару мс раньше команды «запись»
+    {
+        let mut recent = app.recent_notes.lock().unwrap();
+        let now = Instant::now();
+        recent.push((now, on, key, vel));
+        recent.retain(|(t, _, _, _)| now.duration_since(*t) < Duration::from_millis(200));
+    }
     if l.mode == LoopMode::Recording {
         if let Some(start) = l.rec_start {
             // время считаем от точки сетки (origin), а не от момента нажатия «запись»
-            let mut t_ms = start.elapsed().as_millis() as u32 + l.rec_phase;
+            let mut t_ms = start.elapsed().as_millis() as i64 + l.rec_phase as i64;
             if l.metronome {
-                t_ms = quantize_ms(t_ms, quant_step_ms(l.bpm));
+                t_ms = quantize_ms(t_ms.max(0) as u32, quant_step_ms(l.bpm)) as i64;
             }
+            let t_ms = t_ms.max(0) as u32;
             let ch = (l.chan as usize).min(15);
             l.events[ch].push(LoopEvent {
                 t_ms,
@@ -1357,16 +1392,19 @@ async fn spawn_playback_aligned(app: &Arc<App>, gen: u64) {
         let l = app.looper.lock().unwrap();
         if l.metronome {
             match anchor {
-                Some((t_beat, bpm, beat_no)) => {
-                    let period = Duration::from_millis((60000.0 / bpm.clamp(30.0, 300.0)) as u64);
-                    // ближайшая граница такта (каждые 4 доли) строго в будущем
-                    let now = Instant::now();
-                    let elapsed = now.saturating_duration_since(t_beat);
-                    let beats_from_beat = (elapsed.as_secs_f64() * 1000.0 / period.as_millis() as f64).floor() as u32;
-                    let cur_no = beat_no + beats_from_beat;
-                    let to_next = 4 - (cur_no % 4);
-                    let next_bar = t_beat + period * (beats_from_beat + to_next);
-                    Some(next_bar.saturating_duration_since(now))
+                Some((t_beat, bpm, _)) => {
+                    let step = quant_step_ms(bpm) as i64;
+                    if step > 0 {
+                        let now = Instant::now();
+                        let since = now.saturating_duration_since(t_beat).as_millis() as i64;
+                        // ближайшая точка сетки со смещением grid_phase (t=0 петли)
+                        let k_now = (since as f64 / step as f64).ceil() as i64;
+                        let delta = (l.grid_phase as i64 - k_now).rem_euclid(16);
+                        let target = t_beat + Duration::from_millis(((k_now + delta) * step) as u64);
+                        Some(target.saturating_duration_since(now))
+                    } else {
+                        None
+                    }
                 }
                 None => None,
             }
@@ -1910,6 +1948,7 @@ async fn main() {
         zones: StdMutex::new(Vec::new()),
         looper: StdMutex::new(LooperState::default()),
         metro_anchor: StdMutex::new(None),
+        recent_notes: StdMutex::new(Vec::new()),
     });
 
     tokio::spawn(monitor_loop(app.clone()));
