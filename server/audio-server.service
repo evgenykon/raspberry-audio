@@ -1,0 +1,15 @@
+[Unit]
+Description=raspberry-audio WebSocket bridge to FluidSynth
+After=network-online.target fluidsynth.service
+Wants=network-online.target fluidsynth.service
+
+[Service]
+User=effus
+Environment=FLUID_ADDR=127.0.0.1:9800
+Environment=BIND_ADDR=0.0.0.0:3000
+ExecStart=/usr/local/bin/audio-server
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

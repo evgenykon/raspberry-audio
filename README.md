@@ -45,6 +45,42 @@ aconnect -l                             # client 128: 'audiopi' — порт с�
 в порт синта; во время проигрывания `cat /proc/asound/card0/pcm0p/sub0/status` должен показывать
 `state: RUNNING` с pid процесса fluidsynth.
 
+## Веб-интерфейс
+
+Управление банком звуков из браузера: сервер на Rust живёт в системе (systemd), UI — в контейнере.
+
+```
+        браузер ──http://audiopi:8080──▶ [docker: nginx + статика ui/]
+            │
+            └────ws://audiopi:3000/ws────▶ [systemd: audio-server (Rust)] ──TCP 127.0.0.1:9800──▶ fluidsynth
+```
+
+- `server/` — Rust-сервер (axum): WebSocket `/ws`, `GET /api/state`, `GET /healthz`; говорит с
+  TCP-шеллом FluidSynth (`FLUID_ADDR`, по умолчанию `127.0.0.1:9800`), слушает `BIND_ADDR`
+  (`0.0.0.0:3000`). Бинарь для aarch64 собирается в GitHub Actions и публикуется в релиз
+  `build-N` (asset `audio-server`).
+- `ui/` — статическая страница (без сборки): каналы 1–16, поиск и выбор пресета
+  (General MIDI: банк 0 — мелодические, 128 — ударные), громкость, тестовая нота.
+- `docker-compose.yml` — контейнер `raspberry-audio-ui` (nginx:alpine) на порту 8080.
+
+Установка на Pi (после `setup.sh` и установки Docker):
+
+```bash
+# 1. сервер (systemd)
+sudo server/install.sh                 # скачает свежий бинарь из GitHub Release, включит сервис
+# 2. UI в контейнере
+docker compose up -d --build
+# 3. открыть
+#    http://audiopi:8080  (или http://192.168.2.126:8080)
+```
+
+Протокол WebSocket (JSON): клиент шлёт
+`{"type":"select","chan":0,"font":1,"bank":0,"prog":40}`,
+`{"type":"gain","value":0.5}`, `{"type":"note","chan":0,"key":60,"vel":100,"on":true}`,
+`{"type":"reset"}`, `{"type":"refresh"}`; сервер рассылает всем
+`{"type":"state","state":{gain,fonts,presets,channels}}` или `{"type":"error","message":…}`.
+Каналы в шелле FluidSynth 0-based (`chan 0` = первый канал в выдаче `channels`).
+
 ## MIDI-клавиатура
 
 Класс-совместимая USB-MIDI-клавиатура определяется ядром автоматически (`snd-usb-audio`).

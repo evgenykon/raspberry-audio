@@ -1,0 +1,7 @@
+services:
+  ui:
+    build: ./ui
+    container_name: raspberry-audio-ui
+    restart: unless-stopped
+    ports:
+      - "8080:80"
