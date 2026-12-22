@@ -869,7 +869,12 @@
       if (Array.isArray(raw)) {
         return raw
           .filter((z) => z && typeof z.low === "number" && typeof z.high === "number")
-          .map((z) => ({ low: z.low, high: z.high, chan: typeof z.chan === "number" ? z.chan : 1 }));
+          .map((z) => ({
+            low: z.low,
+            high: z.high,
+            chan: typeof z.chan === "number" ? z.chan : 1,
+            shift: typeof z.shift === "number" ? z.shift : 0,
+          }));
       }
     } catch (e) {
       /* ignore */
@@ -878,7 +883,10 @@
   }
 
   function sendZones() {
-    send({ type: "zones", zones: zones.map((z) => ({ low: z.low, high: z.high, chan: z.chan })) });
+    send({
+      type: "zones",
+      zones: zones.map((z) => ({ low: z.low, high: z.high, chan: z.chan, shift: z.shift || 0 })),
+    });
   }
 
   function saveZones() {
@@ -909,7 +917,7 @@
           bar.style.left = ((z.low - 24) / 96) * 100 + "%";
           bar.style.width = ((z.high - z.low + 1) / 96) * 100 + "%";
           bar.style.background = zoneColor(i);
-          bar.title = `${noteName(z.low)}–${noteName(z.high)} · Ch ${z.chan + 1}`;
+          bar.title = `${noteName(z.low)}–${noteName(z.high)}${z.shift ? ` · ${z.shift > 0 ? "+" : ""}${z.shift}` : ""} · Ch ${z.chan + 1}`;
           const hl = document.createElement("span");
           hl.className = "zone-handle left";
           hl.title = "Потянуть границу";
@@ -1020,6 +1028,22 @@
       renderZones();
     });
 
+    // шифт (транспонирование) зоны в полутонах
+    const ssel = document.createElement("select");
+    ssel.className = "zone-shift";
+    for (let s = -24; s <= 24; s++) {
+      const o = document.createElement("option");
+      o.value = String(s);
+      o.textContent = (s > 0 ? "+" : "") + s;
+      ssel.append(o);
+    }
+    ssel.value = String(z.shift || 0);
+    ssel.addEventListener("change", () => {
+      z.shift = Number(ssel.value);
+      saveZones();
+      renderZones();
+    });
+
     const rm = document.createElement("button");
     rm.type = "button";
     rm.className = "gear-btn fx-remove-btn";
@@ -1038,7 +1062,10 @@
     const l2 = document.createElement("span");
     l2.className = "zone-lbl";
     l2.textContent = "до";
-    row.append(dot, l1, lowSel, l2, highSel, psel, csel, rm);
+    const l3 = document.createElement("span");
+    l3.className = "zone-lbl";
+    l3.textContent = "шифт";
+    row.append(dot, l1, lowSel, l2, highSel, l3, ssel, psel, csel, rm);
     ed.append(row);
   }
 
@@ -1055,7 +1082,7 @@
         chan = 1;
         while (used.has(chan) && chan < 15) chan++;
       }
-      zones.push({ low, high, chan });
+      zones.push({ low, high, chan, shift: 0 });
       editingZone = zones.length - 1;
       // новая группа получает инструмент, выбранный основным (тулбар / selectedChan)
       const mainName = zonePresetName({ chan: selectedChan });

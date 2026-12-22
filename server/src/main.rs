@@ -225,11 +225,14 @@ fn valid_target(t: &str) -> bool {
 }
 
 /// Зона клавиатуры: диапазон MIDI-нот, который играет на своём канале (своим инструментом).
+/// `shift` — транспонирование в полутонах для этой зоны.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Zone {
     low: u8,
     high: u8,
     chan: u8,
+    #[serde(default)]
+    shift: i8,
 }
 
 struct App {
@@ -464,17 +467,23 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
             let key = msg.get("key").and_then(|v| v.as_u64()).unwrap_or(60);
             let vel = msg.get("vel").and_then(|v| v.as_u64()).unwrap_or(100);
             // если заданы зоны — клик по клавише в UI тоже идёт через зону
-            let zone_chan = {
+            let zone_map = {
                 let z = app.zones.lock().unwrap();
                 if z.is_empty() {
                     None
                 } else {
                     z.iter()
                         .find(|z| key as u8 >= z.low && key as u8 <= z.high)
-                        .map(|z| z.chan as u64)
+                        .map(|z| (z.chan as u64, z.shift))
                 }
             };
-            let chan = zone_chan.unwrap_or(chan);
+            let (chan, key) = match zone_map {
+                Some((zc, sh)) => {
+                    let k = (key as i64 + sh as i64).clamp(0, 127) as u64;
+                    (zc, k)
+                }
+                None => (chan, key),
+            };
             if msg.get("on").and_then(|v| v.as_bool()).unwrap_or(true) {
                 fluid_cmd(&app.fluid_addr, &format!("noteon {chan} {key} {vel}")).await?;
                 let _ = app.tx.send(
@@ -613,8 +622,18 @@ async fn apply_client_command(app: &Arc<App>, text: &str) -> Result<(), String> 
                     .and_then(|v| v.as_u64())
                     .unwrap_or(1)
                     .clamp(0, 15) as u8;
+                let shift = z
+                    .get("shift")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0)
+                    .clamp(-48, 48) as i8;
                 if low <= high {
-                    zs.push(Zone { low, high, chan });
+                    zs.push(Zone {
+                        low,
+                        high,
+                        chan,
+                        shift,
+                    });
                 }
             }
             let was_empty = {
@@ -858,21 +877,22 @@ fn param_cc_allowed(app: &App, ctrl: u8, value: u8) -> bool {
 /// Пересылка ноты в зону: если заданы группы клавиш и нота попадает в одну из
 /// них — шлём noteon/noteoff на канал зоны (канал 0 при этом приглушён через CC7=0).
 async fn forward_zone_note(app: &Arc<App>, on: bool, key: u8, vel: u8) {
-    let zone_chan = {
+    let zone = {
         let z = app.zones.lock().unwrap();
         if z.is_empty() {
             None
         } else {
             z.iter()
                 .find(|z| key >= z.low && key <= z.high)
-                .map(|z| z.chan)
+                .map(|z| (z.chan, z.shift))
         }
     };
-    let Some(chan) = zone_chan else { return };
+    let Some((chan, shift)) = zone else { return };
+    let k = (key as i16 + shift as i16).clamp(0, 127) as u8;
     if on {
-        fluid_send(&app.fluid_addr, &format!("noteon {chan} {key} {vel}")).await;
+        fluid_send(&app.fluid_addr, &format!("noteon {chan} {k} {vel}")).await;
     } else {
-        fluid_send(&app.fluid_addr, &format!("noteoff {chan} {key}")).await;
+        fluid_send(&app.fluid_addr, &format!("noteoff {chan} {k}")).await;
     }
 }
 
