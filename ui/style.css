@@ -131,21 +131,23 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 .fx-buttons { display: flex; gap: 10px; }
 
 .signals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
 }
 
 .signal-btn {
-  flex: 1 1 45%;
-  padding: 8px 10px;
+  padding: 6px 6px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--panel-2);
   color: var(--text);
-  font-size: 12px;
+  font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .signal-btn:hover { border-color: var(--accent); color: var(--accent); }
