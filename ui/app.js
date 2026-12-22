@@ -801,39 +801,68 @@
     bindBox.append(bindTitle, bindRow, bindHint);
     el.fxDialogBody.append(bindBox);
 
-    // порядок педали в цепи (кнопки ◀ ▶; ещё можно перетаскивать педали в цепи)
-    if (fxChain.includes(name)) {
+    // порядок педали в цепи + добавление/удаление
+    {
+      const inChain = fxChain.includes(name);
       const ord = document.createElement("div");
       ord.className = "fx-bind fx-order";
       const t = document.createElement("div");
       t.className = "fx-bind-title";
-      t.textContent = "Порядок в цепи";
+      t.textContent = "Цепь";
       const row = document.createElement("div");
       row.className = "fx-bind-row";
       const pos = document.createElement("span");
       pos.className = "fx-bind-value";
-      pos.textContent = `позиция ${fxChain.indexOf(name) + 1} из ${fxChain.length}`;
-      const left = document.createElement("button");
-      left.type = "button";
-      left.className = "gear-btn";
-      left.textContent = "◀";
-      left.title = "Раньше";
-      left.addEventListener("click", () => {
-        shiftInChain(name, -1);
-        fillFxDialog(name);
-        renderFxDialog();
-      });
-      const right = document.createElement("button");
-      right.type = "button";
-      right.className = "gear-btn";
-      right.textContent = "▶";
-      right.title = "Позже";
-      right.addEventListener("click", () => {
-        shiftInChain(name, 1);
-        fillFxDialog(name);
-        renderFxDialog();
-      });
-      row.append(pos, left, right);
+      pos.textContent = inChain
+        ? `позиция ${fxChain.indexOf(name) + 1} из ${fxChain.length}`
+        : "не в цепи";
+      row.append(pos);
+      if (inChain) {
+        const left = document.createElement("button");
+        left.type = "button";
+        left.className = "gear-btn";
+        left.textContent = "◀";
+        left.title = "Раньше";
+        left.addEventListener("click", () => {
+          shiftInChain(name, -1);
+          fillFxDialog(name);
+          renderFxDialog();
+        });
+        const right = document.createElement("button");
+        right.type = "button";
+        right.className = "gear-btn";
+        right.textContent = "▶";
+        right.title = "Позже";
+        right.addEventListener("click", () => {
+          shiftInChain(name, 1);
+          fillFxDialog(name);
+          renderFxDialog();
+        });
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "gear-btn fx-remove-btn";
+        rm.id = "fxRemoveBtn";
+        rm.textContent = "✕";
+        rm.title = "Убрать из цепи";
+        rm.addEventListener("click", () => {
+          removeFromChain(name);
+          el.fxDialog.close();
+        });
+        row.append(left, right, rm);
+      } else {
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "gear-btn";
+        add.id = "fxAddToChainBtn";
+        add.textContent = "＋";
+        add.title = "Добавить в цепь";
+        add.addEventListener("click", () => {
+          addToChain(name);
+          fillFxDialog(name);
+          renderFxDialog();
+        });
+        row.append(add);
+      }
       ord.append(t, row);
       el.fxDialogBody.append(ord);
     }

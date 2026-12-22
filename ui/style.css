@@ -387,6 +387,8 @@ main.settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width
 
 .fx-bind-row button:hover { border-color: var(--accent); }
 
+.fx-remove-btn:hover { border-color: var(--danger) !important; color: var(--danger) !important; }
+
 .fx-bind .hint { margin: 8px 0 0; color: var(--accent); }
 
 .panel {
